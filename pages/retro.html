@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Rétrocommissioning</title>
+
+    <link rel="stylesheet"
+          href="../css/style.css">
+</head>
+
+<body>
+
+    <div class="container retro-container">
+
+        <div class="page-nav-row">
+            <button class="back-icon-button" id="retroBackButton" aria-label="Retour">←</button>
+
+            <button class="back-icon-button" onclick="window.location.href='../index.html'" aria-label="Retour à l'accueil">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 11.5 12 4l8 7.5"></path>
+                    <path d="M6 10v9a1 1 0 0 0 1 1h3v-6h4v6h3a1 1 0 0 0 1-1v-9"></path>
+                </svg>
+            </button>
+        </div>
+
+        <h1>Rétrocommissioning</h1>
+
+        <!-- Étape 1 : choix de l'hôtel -->
+        <div id="retroPicker">
+
+            <p class="subtitle">
+                Choisissez l'hôtel à contrôler. Les fiches reprennent celles de l'outil Excel
+                de rétro-commissioning : vous les remplissez ici, puis vous exportez un fichier
+                (JSON + photos) à déposer dans Bungalow 2.
+            </p>
+
+            <div class="module-detail-card">
+                <div class="field-group">
+                    <label for="retroHotelSelect">Hôtel</label>
+                    <select id="retroHotelSelect">
+                        <option value="">— Sélectionner un hôtel —</option>
+                    </select>
+                </div>
+                <button type="button" class="secondary-button" id="retroOpenButton" disabled>
+                    Ouvrir le rétrocommissioning de cet hôtel
+                </button>
+            </div>
+
+            <div id="retroInProgress" class="hidden">
+                <h2 class="retro-list-title">En cours</h2>
+                <div class="dashboard-list" id="retroInProgressList"></div>
+            </div>
+
+        </div>
+
+        <!-- Étape 2 : poste de travail -->
+        <div id="retroWorkspace" class="hidden">
+
+            <div class="retro-head module-detail-card">
+                <div class="retro-head-top">
+                    <div>
+                        <div class="retro-hotel" id="retroHotelName"></div>
+                        <div class="retro-hotel-sub" id="retroHotelSub"></div>
+                    </div>
+                    <button type="button" class="retro-link-button" id="retroChangeHotel">Changer d'hôtel</button>
+                </div>
+                <div class="retro-head-fields">
+                    <div class="field-group">
+                        <label for="retroAgent">Agent de rétro-commissionnement</label>
+                        <input type="text" id="retroAgent" placeholder="Nom Prénom">
+                    </div>
+                    <div class="field-group">
+                        <label for="retroDate">Date de la visite</label>
+                        <input type="date" id="retroDate">
+                    </div>
+                </div>
+                <div class="retro-kpis" id="retroKpis"></div>
+            </div>
+
+            <nav class="retro-tabs" id="retroTabs" role="tablist" aria-label="Fiches"></nav>
+
+            <div id="retroPanel"></div>
+
+        </div>
+
+        <div id="retroStatus" class="retro-status hidden" role="status"></div>
+
+    </div>
+
+    <!-- Visionneuse de photo -->
+    <div id="retroLightbox" class="retro-lightbox hidden">
+        <div class="retro-lightbox-card">
+            <img id="retroLightboxImg" alt="Photo">
+            <div class="retro-lightbox-info" id="retroLightboxInfo"></div>
+            <input type="text" id="retroLightboxCaption" placeholder="Légende de la photo (facultatif)">
+            <div class="retro-lightbox-actions">
+                <button type="button" class="secondary-button" id="retroLightboxDelete">Supprimer la photo</button>
+                <button type="button" class="secondary-button" id="retroLightboxClose">Fermer</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="../js/photo-manager.js"></script>
+    <script src="../js/backup-manager.js"></script>
+    <script src="../js/hotels-data.js"></script>
+    <script src="../js/retro-schema.js"></script>
+    <script src="../js/retro-manager.js"></script>
+    <script src="../js/retro.js"></script>
+
+</body>
+
+</html>

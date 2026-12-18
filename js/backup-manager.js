@@ -437,6 +437,18 @@ window.BackupManager = (function () {
         });
     }
 
+    // Export d'un fichier unique (ex. le JSON du rétrocommissioning) par la même
+    // sortie que les archives : téléchargement web, Téléchargements natif ou partage.
+    function exportFile(filename, blob) {
+        return runExclusive(function () {
+            return writeZipExport(filename, function (sink) {
+                return readBlobBytes(blob)
+                    .then(function (bytes) { return sink.write(bytes); })
+                    .then(function () { return sink.close(); });
+            });
+        });
+    }
+
     // Appelée après chaque sauvegarde de fiche (voir js/unsaved-guard.js).
     // Ne fait rien : sur le web (pas de plugin natif), si une sauvegarde
     // automatique a déjà eu lieu il y a moins de AUTO_BACKUP_MIN_INTERVAL_MS
@@ -678,6 +690,7 @@ window.BackupManager = (function () {
         importBackup: importBackup,
         autoBackupSilent: autoBackupSilent,
         exportZipFile: exportZipFile,
+        exportFile: exportFile,
         createZipWriter: createZipWriter
     };
 

@@ -222,7 +222,7 @@ Ne touche pas au logo, ni au CSS du logo, ni au fond du container
 
 4. **Validation des champs** — actuellement pas de validation (on peut sauvegarder une fiche vide). À voir si on veut bloquer la sauvegarde sans nom/type.
 
-5. **Rétrocommissioning** — le bouton sur index.html n'a pas d'action. Tout reste à faire pour ce flux.
+5. **Rétrocommissioning** — fait (décembre 2026) : `pages/retro.html` + `js/retro.js` (interface), `js/retro-manager.js` (données, calculs, contrôles, export), `js/retro-schema.js` (généré depuis le classeur Outil_RC par `scripts/build-retro-schema.py`), test `node scripts/test-retro.js`. Contrat d'export pour Bungalow 2 : `docs/FORMAT_RETRO.md`. Pas encore dans la version Play Store (consigne : ne pas intégrer pour l'instant).
 
 ---
 
