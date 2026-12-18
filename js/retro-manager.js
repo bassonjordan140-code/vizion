@@ -24,29 +24,238 @@ window.RetroManager = (function () {
     var PHOTO_WIDTH = 1280;
     var PHOTO_QUALITY = 0.8;
     var THUMB_WIDTH = 150;
+    var OV = window.RETRO_OVERLAY || {};
+    var MAX_INSTANCES = 8;
+
+    // Plaque signalétique d'une pompe de filtration : hypothèses du calcul (affichées à l'utilisateur)
+    var COS_PHI = 0.85;          // moteur monophasé de pompe de piscine
+    var ETA_MOTEUR = 0.75;       // rendement moteur : passer de la puissance utile à la puissance absorbée
+    var Q_PAR_W = 0.0175;        // m3/h par W absorbé (HMT ≈ 8 m, rendement global ≈ 38 %) : ordre de grandeur quand la plaque n'indique pas le débit
     var NBSP = " ";
 
     /* =========================
        INDEX DU SCHÉMA
     ========================= */
 
+    /* ----- réglages de l'application (js/retro-overlay.js), appliqués une seule fois ----- */
+
+    function rowOf(id) {
+        var m = /(\d+)(#\d+)?$/.exec(id || "");
+        return m ? Number(m[1]) : 0;
+    }
+
+    function isContent(it) {
+        return it.k === "field" || it.k === "calc" || it.k === "ligne2" || it.k === "libre" || it.k === "action" || it.k === "pompe";
+    }
+
+    // retire les groupes, sous-titres et sections qui n'ont plus rien dedans
+    function pruneEmpty(items) {
+        var used = {};
+        items.forEach(function (it) { if (it.groupe) used[it.groupe] = true; if (it.groupe2) used[it.groupe2] = true; });
+        var out = items.filter(function (it) { return it.k !== "group" || used[it.id]; });
+        var keep = out.map(function () { return true; });
+        for (var i = 0; i < out.length; i++) {
+            if (out[i].k !== "sub" && out[i].k !== "section") continue;
+            var j = i + 1, has = false;
+            while (j < out.length && out[j].k !== "section" && !(out[i].k === "sub" && out[j].k === "sub")) {
+                if (isContent(out[j])) has = true;
+                j++;
+            }
+            if (!has) keep[i] = false;
+        }
+        return out.filter(function (it, idx) { return keep[idx]; });
+    }
+
+    function applyOverlay() {
+        SCHEMA.fiches.forEach(function (fiche) {
+            fiche.wiffor = [];
+            fiche.economie = [];
+
+            // 1. consommations annuelles (Wiffor) et économies (artefact Bungalow 2) : hors application
+            var items = [];
+            fiche.items.forEach(function (it) {
+                if (it.k === "eco" || (it.k === "calc" && it.eco)) {
+                    fiche.economie.push({ cell: it.cell, label: it.label, nature: it.nature || null, calcule: it.k === "calc" });
+                    return;
+                }
+                if (it.k === "field" && OV.wiffor && OV.wiffor.test(it.label || "")) {
+                    fiche.wiffor.push({ cell: it.cell, label: (it.label || "").replace(/\s*:\s*$/, ""), unite: it.unite || "" });
+                    return;
+                }
+                items.push(it);
+            });
+            fiche.items = pruneEmpty(items);
+
+            var byCell = {};
+            fiche.items.forEach(function (it) { if (it.cell) byCell[it.cell] = it; });
+
+            // 2. questions qui dépendent d'une réponse « Oui »
+            (OV.deps || []).forEach(function (d) {
+                if (d[0] !== fiche.id) return;
+                var it = byCell[d[1]];
+                if (it) it.showIf = { cell: d[2], eq: d[3] };
+            });
+            (OV.depsOu || []).forEach(function (d) {
+                if (d[0] !== fiche.id) return;
+                var it = byCell[d[1]];
+                if (it) it.showIfAny = d[2].map(function (c) { return { cell: c[0], eq: c[1] }; });
+            });
+
+            // 3. listes déroulantes, puissances estimées, codes d'action
+            fiche.items.forEach(function (it) {
+                var opts = OV.listes && OV.listes[it.id];
+                if (opts) { it.type = "liste"; it.options = opts.slice(); }
+                if (it.k === "ligne2" && OV.eclairage && OV.eclairage[it.cellB]) {
+                    it.defautW = OV.eclairage[it.cellB].defaut;
+                    it.choixW = OV.eclairage[it.cellB].choix;
+                }
+                if (it.k === "field" && OV.codesConstat && OV.codesConstat[it.id]) it.codeAction = OV.codesConstat[it.id];
+            });
+            fiche.catalogue = (OV.actions && OV.actions[fiche.id]) || {};
+
+            // 4. plaques signalétiques : une fiche avant chaque « pompe n bien dimensionnée ? »
+            var plaques = OV.pompes && OV.pompes[fiche.id];
+            if (plaques) {
+                plaques.forEach(function (p) {
+                    var pos = -1;
+                    fiche.items.forEach(function (it, i) { if (it.k === "field" && it.cell === p[1]) pos = i; });
+                    if (pos < 0) return;
+                    var ok = fiche.items[pos];
+                    fiche.items.splice(pos, 0, {
+                        k: "pompe", id: p[0], cell: "x:" + p[1], label: "Plaque signalétique — pompe " + p[2], pump: p[2],
+                        volCell: p[3], puisCell: p[4], okCell: p[1],
+                        groupe: ok.groupe, groupe2: ok.groupe2, section: ok.section,
+                        showIf: p[5] ? { cell: p[5], eq: "Oui" } : undefined
+                    });
+                });
+            }
+
+            // 5. piscines / jacuzzis en nombre variable : chaque élément reçoit son numéro de bloc
+            var multi = OV.multi && OV.multi[fiche.id];
+            if (multi) {
+                fiche.multi = multi;
+                fiche.items.forEach(function (it) {
+                    if (it.k === "section" || it.k === "sub") return;
+                    var r = rowOf(it.id);
+                    multi.blocs.forEach(function (b) {
+                        b.rows.forEach(function (rg) { if (r >= rg[0] && r <= rg[1]) it.inst = b.inst; });
+                    });
+                    if (it.k === "group" && it.inst && it.presence) { it.presenceCell = it.presence; it.presence = null; }
+                });
+            }
+        });
+    }
+
+    applyOverlay();
+
     var fichesById = {};
-    SCHEMA.fiches.forEach(function (fiche) {
-        fichesById[fiche.id] = fiche;
+
+    function indexFiche(fiche) {
         fiche.byCell = {};
         fiche.groups = {};
         fiche.ligneByCalc = {};
         fiche.items.forEach(function (it) {
             if (it.k === "group") fiche.groups[it.id] = it;
-            if (it.k === "field" || it.k === "calc" || it.k === "eco") fiche.byCell[it.cell] = it;
+            if (it.k === "field" || it.k === "calc" || it.k === "eco" || it.k === "pompe") fiche.byCell[it.cell] = it;
             if (it.k === "ligne2") {
                 fiche.byCell[it.cellA] = it;
                 fiche.ligneByCalc[it.calc] = it;
             }
         });
+    }
+
+    SCHEMA.fiches.forEach(function (fiche) {
+        fichesById[fiche.id] = fiche;
+        indexFiche(fiche);
     });
 
-    function ficheDef(fid) { return fichesById[fid]; }
+    /* ----- instances supplémentaires (piscine 3, 4… ; jacuzzi 3, 4…) : copies du bloc 2 ----- */
+
+    function suffixed(v, k) { return typeof v === "string" && v ? v + "#" + k : v; }
+
+    function cloneItem(src, k, fid) {
+        var o = JSON.parse(JSON.stringify(src));
+        o.inst = k;
+        o.id = src.id + "#" + k;
+        if (src.k === "field" || src.k === "calc" || src.k === "pompe") {
+            o.ext = { bloc: fid, instance: k, celluleModele: src.cell, commentaireModele: src.comment || null };
+        }
+        ["cell", "comment", "volCell", "puisCell", "okCell", "cellA", "cellB", "calc"].forEach(function (p) {
+            if (o[p]) o[p] = suffixed(o[p], k);
+        });
+        if (o.cells) o.cells = o.cells.map(function (c) { return suffixed(c, k); });
+        ["groupe", "groupe2", "suit"].forEach(function (p) { if (o[p]) o[p] = suffixed(o[p], k); });
+        if (o.showIf) o.showIf.cell = suffixed(o.showIf.cell, k);
+        if (o.showIfAny) o.showIfAny.forEach(function (c) { c.cell = suffixed(c.cell, k); });
+        if (o.k === "group") {
+            o.nom = o.nom.replace(/\d+\s*$/, String(k));
+            o.presenceCell = null;
+        }
+        if (o.formula) {
+            o.formula = o.formula.replace(/("[^"]*")|(\b[A-Z]{1,2}\d+\b)/g, function (m, str, ref) { return str ? str : ref + "#" + k; });
+        }
+        return o;
+    }
+
+    var expandedCache = {};
+
+    function expand(base, n) {
+        var key = base.id + "#" + n;
+        if (expandedCache[key]) return expandedCache[key];
+        var cfg = base.multi;
+        var ranges = cfg.blocs[cfg.copieDe - 1].rows;
+        var last = ranges.map(function () { return -1; });
+        function inRange(it, rg) { var r = rowOf(it.id); return it.inst === cfg.copieDe && r >= rg[0] && r <= rg[1]; }
+        base.items.forEach(function (it, idx) { ranges.forEach(function (rg, j) { if (inRange(it, rg)) last[j] = idx; }); });
+        var items = [];
+        base.items.forEach(function (it, idx) {
+            items.push(it);
+            ranges.forEach(function (rg, j) {
+                if (last[j] !== idx) return;
+                for (var k = cfg.copieDe + 1; k <= n; k++) {
+                    base.items.forEach(function (c) { if (inRange(c, rg)) items.push(cloneItem(c, k, base.id)); });
+                }
+            });
+        });
+        var f = {};
+        Object.keys(base).forEach(function (p) { f[p] = base[p]; });
+        f.items = items;
+        f.nbInstances = n;
+        indexFiche(f);
+        expandedCache[key] = f;
+        return f;
+    }
+
+    function instCount(fiche, vals) {
+        var m = fiche.multi;
+        if (!m) return 1;
+        var n = Math.floor(Number(vals["x:n"]));
+        if (n >= 1) return Math.min(n, MAX_INSTANCES);
+        return vals[m.presence2] === "Oui" ? 2 : 1;   // données saisies avant l'ajout du « nombre de piscines »
+    }
+
+    // La fiche telle qu'elle s'affiche pour cet hôtel (avec ses piscines / jacuzzis supplémentaires)
+    function getFiche(data, fid) {
+        var base = fichesById[fid];
+        if (!base || !base.multi || !data) return base;
+        var n = instCount(base, ficheData(data, fid).vals);
+        return n > base.multi.copieDe ? expand(base, n) : base;
+    }
+
+    function ficheDef(fid, data) { return data ? getFiche(data, fid) : fichesById[fid]; }
+
+    function getInstances(data, fid) {
+        var base = fichesById[fid];
+        return base && base.multi ? instCount(base, ficheData(data, fid).vals) : 1;
+    }
+
+    function setInstances(data, fid, n) {
+        var base = fichesById[fid];
+        if (!base || !base.multi) return 1;
+        n = Math.max(1, Math.min(MAX_INSTANCES, Math.floor(n) || 1));
+        ficheData(data, fid).vals["x:n"] = n;
+        return n;
+    }
 
     /* =========================
        STOCKAGE
@@ -128,6 +337,7 @@ window.RetroManager = (function () {
 
     function groupHidden(fiche, g, vals) {
         if (!g) return false;
+        if (g.inst && g.inst > instCount(fiche, vals)) return true;
         if (g.suit) {
             var master = fiche.groups[g.suit];
             if (master && master.presence && vals[master.presence] === "Non") return true;
@@ -136,8 +346,18 @@ window.RetroManager = (function () {
         return false;
     }
 
+    // Une condition « cellule = valeur » est remplie si la réponse est celle-là ET que la question
+    // parente est elle-même visible (une question masquée masque toutes celles qui en dépendent).
+    function condOk(fiche, cond, vals, self) {
+        if (vals[cond.cell] !== cond.eq) return false;
+        var parent = fiche.byCell[cond.cell];
+        return !(parent && parent !== self && itemHidden(fiche, parent, vals));
+    }
+
     function itemHidden(fiche, it, vals) {
-        if (it.showIf && vals[it.showIf.cell] !== it.showIf.eq) return true;
+        if (it.inst && it.inst > instCount(fiche, vals)) return true;
+        if (it.showIf && !condOk(fiche, it.showIf, vals, it)) return true;
+        if (it.showIfAny && !it.showIfAny.some(function (c) { return condOk(fiche, c, vals, it); })) return true;
         var g1 = it.groupe ? fiche.groups[it.groupe] : null;
         if (g1) {
             if (groupHidden(fiche, g1, vals)) return true;
@@ -180,7 +400,7 @@ window.RetroManager = (function () {
 
     function compile(formula) {
         if (compiled[formula]) return compiled[formula];
-        var js = formula.replace(/("[^"]*")|([A-Z]{1,2}\d+:[A-Z]{1,2}\d+)|(\b[A-Z]{1,2}\d+\b)|(&)/g,
+        var js = formula.replace(/("[^"]*")|([A-Z]{1,2}\d+:[A-Z]{1,2}\d+)|(\b[A-Z]{1,2}\d+(?:#\d+)?(?![\w#]))|(&)/g,
             function (m, str, range, ref, amp) {
                 if (str) return str;
                 if (range) { var p = range.split(":"); return 'RNG("' + p[0] + '","' + p[1] + '")'; }
@@ -206,11 +426,7 @@ window.RetroManager = (function () {
     // Valeur numérique d'une cellule de fiche : saisie, ou résultat d'un calcul. Vide = 0 (comme Excel).
     function cellNumber(fiche, vals, ref, stack) {
         var ligne = fiche.ligneByCalc[ref];
-        if (ligne) {
-            var a = Number(vals[ligne.cellA]) || 0;
-            var b = (Number(vals[ligne.cellB]) || 0) / 1000;   // saisi en W, le modèle attend des kW
-            return a * b;
-        }
+        if (ligne) return lignePuissanceW(vals, ligne).total / 1000;   // saisi en W, le modèle attend des kW
         var it = fiche.byCell[ref];
         if (it && it.k === "calc" && it.formula) {
             var r = evalCalc(fiche, vals, it, stack);
@@ -220,7 +436,7 @@ window.RetroManager = (function () {
         // cellule E des lignes d'éclairage : valeur saisie en W → kW
         var lig = null;
         fiche.items.forEach(function (x) { if (x.k === "ligne2" && x.cellB === ref) lig = x; });
-        if (lig) return (Number(vals[ref]) || 0) / 1000;
+        if (lig) return lignePuissanceW(vals, lig).unitaire / 1000;
         var v = vals[ref];
         var n = typeof v === "number" ? v : parseFloat(String(v === undefined ? "" : v).replace(",", "."));
         return isNaN(n) ? 0 : n;
@@ -272,13 +488,27 @@ window.RetroManager = (function () {
     }
 
     function calcValue(data, fid, item) {
-        var fiche = fichesById[fid];
+        var fiche = getFiche(data, fid);
         return evalCalc(fiche, ficheData(data, fid).vals, item);
+    }
+
+    // Ligne d'éclairage : nombre × puissance unitaire. Sans puissance saisie, on prend la puissance type
+    // de l'audit (LED 9 W, fluocompacte 18 W, tube fluo 36 W, halogène 50 W, SHP 150 W).
+    function lignePuissanceW(vals, ligne) {
+        var nb = Number(vals[ligne.cellA]) || 0;
+        var saisie = vals[ligne.cellB];
+        var saisi = saisie !== undefined && saisie !== null && saisie !== "" && !isNaN(Number(saisie));
+        var unitaire = saisi ? Number(saisie) : (nb > 0 && ligne.defautW ? ligne.defautW : 0);
+        return { nombre: nb, unitaire: unitaire, estimee: !saisi && unitaire > 0, total: nb * unitaire };
     }
 
     function ligneKw(data, fid, ligne) {
         var vals = ficheData(data, fid).vals;
-        return (Number(vals[ligne.cellA]) || 0) * ((Number(vals[ligne.cellB]) || 0) / 1000);
+        return lignePuissanceW(vals, ligne).total / 1000;
+    }
+
+    function ligneInfo(data, fid, ligne) {
+        return lignePuissanceW(ficheData(data, fid).vals, ligne);
     }
 
     function formatNumber(n) {
@@ -315,7 +545,7 @@ window.RetroManager = (function () {
     ========================= */
 
     function actionsOf(data, fid) {
-        var fiche = fichesById[fid];
+        var fiche = getFiche(data, fid);
         var vals = ficheData(data, fid).vals;
         var list = [];
         fiche.items.forEach(function (it) {
@@ -357,8 +587,130 @@ window.RetroManager = (function () {
         return v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && !v.length);
     }
 
+    /* =========================
+       PLAQUES SIGNALÉTIQUES DES POMPES DE FILTRATION
+       Saisies (clés « x:E42.p » etc. dans les valeurs de la fiche) :
+         .p puissance de la plaque (W) · .pt « utile » (sortie moteur) ou « absorbee » · .u tension (V)
+         .i intensité (A) · .ph « mono » ou « tri » · .q débit nominal (m3/h) si la plaque l'indique
+       Calcul :
+         puissance absorbée = P absorbée de la plaque, sinon U × I × cos φ (0,85 ; × √3 en triphasé),
+                              sinon puissance utile ÷ 0,75
+         débit = débit de la plaque ; sans lui, ordre de grandeur 1,75 m3/h par 100 W absorbés
+         dimensionnement (règle du modèle Excel) : débit entre 1/4 et 1/2 du volume du bassin (m3/h)
+    ========================= */
+
+    function num(v) {
+        var n = typeof v === "number" ? v : parseFloat(String(v === undefined || v === null ? "" : v).replace(",", "."));
+        return isNaN(n) ? 0 : n;
+    }
+
+    function pompeCalc(fiche, vals, it) {
+        var k = it.cell;
+        var p = num(vals[k + ".p"]), u = num(vals[k + ".u"]), i = num(vals[k + ".i"]), q = num(vals[k + ".q"]);
+        var tri = vals[k + ".ph"] === "tri";
+        var absorbee = vals[k + ".pt"] === "absorbee";
+        var res = { saisi: !!(p || (u && i) || q), pAbs: 0, methode: "", q: 0, qSource: "", vol: 0, min: 0, max: 0, verdict: null, certain: false, alertes: [], ecartPuissance: false };
+        if (!res.saisi) return res;
+
+        if (p && absorbee) { res.pAbs = p; res.methode = "puissance absorbée lue sur la plaque"; }
+        else if (u && i) { res.pAbs = u * i * COS_PHI * (tri ? Math.sqrt(3) : 1); res.methode = "U × I × cos φ (" + String(COS_PHI).replace(".", ",") + ")" + (tri ? " × √3" : ""); }
+        else if (p) { res.pAbs = p / ETA_MOTEUR; res.methode = "puissance utile ÷ rendement moteur (" + String(ETA_MOTEUR).replace(".", ",") + ")"; }
+        res.pAbs = Math.round(res.pAbs);
+
+        if (q > 0) { res.q = q; res.qSource = "plaque"; }
+        else if (res.pAbs > 0) { res.q = Math.round(res.pAbs * Q_PAR_W * 10) / 10; res.qSource = "estimation"; }
+        res.certain = res.qSource === "plaque";
+
+        res.vol = it.volCell ? cellNumber(fiche, vals, it.volCell) : 0;
+        if (res.vol > 0 && res.q > 0) {
+            res.min = Math.round(res.vol / 4 * 10) / 10;
+            res.max = Math.round(res.vol / 2 * 10) / 10;
+            res.verdict = res.q < res.min ? "sous" : (res.q > res.max ? "sur" : "ok");
+            if (res.verdict !== "ok") {
+                var f1 = function (x) { return String(x).replace(".", ","); };
+                res.alertes.push({
+                    niv: res.certain ? "attention" : "info",
+                    msg: (res.certain ? "Débit de la plaque " : "Débit estimé (indicatif) ") + f1(res.q) + " m³/h : " +
+                        (res.verdict === "sous" ? "sous-dimensionnée" : "surdimensionnée") +
+                        " (le modèle attend entre " + f1(res.min) + " et " + f1(res.max) + " m³/h, soit 1/4 à 1/2 du volume de " + f1(res.vol) + " m³)."
+                });
+            }
+        }
+        return res;
+    }
+
+    function pompesDe(fiche, vals, puisCell) {
+        return fiche.items.filter(function (x) { return x.k === "pompe" && x.puisCell === puisCell && !itemHidden(fiche, x, vals); });
+    }
+
+    // Écrit dans la fiche ce que les plaques permettent de déduire : puissance de la pompe (somme des pompes)
+    // et « pompe 1 bien dimensionnée ? » quand la plaque donne le débit. Une réponse saisie à la main n'est jamais remplacée.
+    function autoFill(data, fid) {
+        var fiche = getFiche(data, fid);
+        var fd = ficheData(data, fid);
+        var vals = fd.vals;
+        fd.auto = fd.auto || {};
+        var changed = [];
+        function put(cell, v) {
+            var cur = vals[cell];
+            if (isFilled(cur) && !fd.auto[cell]) return;
+            fd.auto[cell] = true;
+            if (cur !== v) { vals[cell] = v; changed.push(cell); }
+        }
+        var totals = {};
+        fiche.items.forEach(function (it) {
+            if (it.k !== "pompe" || itemHidden(fiche, it, vals)) return;
+            var c = pompeCalc(fiche, vals, it);
+            if (!c.saisi || !c.pAbs) return;
+            totals[it.puisCell] = (totals[it.puisCell] || 0) + c.pAbs;
+            if (it.pump === 1 && c.certain && c.verdict) put(it.okCell, c.verdict === "ok" ? "Oui" : "Non");
+        });
+        Object.keys(totals).forEach(function (cell) { put(cell, totals[cell]); });
+        return changed;
+    }
+
+    // Plaques déjà lues sur les photos de l'audit : écrites une seule fois à la première ouverture du RC de l'hôtel.
+    function seedKnown(hotelIndex, data) {
+        data.seeded = data.seeded || {};
+        if (data.seeded.plaques) return false;
+        data.seeded.plaques = true;
+        var ref = hotelRef(hotelIndex);
+        var known = OV.plaquesConnues && ref && OV.plaquesConnues[ref.nom];
+        if (!known) return false;
+        var any = false;
+        Object.keys(known).forEach(function (fid) {
+            if (fid === "source" || !fichesById[fid]) return;
+            var k = known[fid];
+            var fd = ficheData(data, fid);
+            fd.auto = fd.auto || {};
+            (k.pompes || []).forEach(function (p) {
+                if (isFilled(fd.vals[p.cell + ".p"]) || isFilled(fd.vals[p.cell + ".i"])) return;
+                fd.vals[p.cell + ".p"] = p.p; fd.vals[p.cell + ".pt"] = p.pt;
+                fd.vals[p.cell + ".u"] = p.u; fd.vals[p.cell + ".i"] = p.i; fd.vals[p.cell + ".ph"] = p.ph;
+                fd.vals[p.cell + ".src"] = known.source;
+                any = true;
+            });
+            Object.keys(k.chauffage || {}).forEach(function (c) {
+                if (isFilled(fd.vals[c])) return;
+                fd.vals[c] = k.chauffage[c];
+                fd.auto[c] = true;
+                any = true;
+            });
+            autoFill(data, fid);
+        });
+        return any;
+    }
+
+    // La question est-elle renseignée ? (même règle que dans analyze)
+    function itemFilled(fd, it) {
+        if (it.k === "ligne2") return isFilled(fd.vals[it.cellA]) || isFilled(fd.vals[it.cellB]);
+        if (it.k === "pompe") return !!(num(fd.vals[it.cell + ".p"]) || (num(fd.vals[it.cell + ".u"]) && num(fd.vals[it.cell + ".i"])) || num(fd.vals[it.cell + ".q"]));
+        if (it.cells) return it.cells.some(function (c) { return isFilled(fd.vals[c]); });
+        return isFilled(fd.vals[it.cell]);
+    }
+
     function analyze(data, fid) {
-        var fiche = fichesById[fid];
+        var fiche = getFiche(data, fid);
         var fd = ficheData(data, fid);
         var vals = fd.vals;
         var res = { total: 0, done: 0, manques: [], alertes: [], precisions: [], constats: [] };
@@ -389,16 +741,13 @@ window.RetroManager = (function () {
                 if (isFilled(vals[it.cellA]) || isFilled(vals[it.cellB])) lignesRempli = true;
                 return;
             }
-            if (it.k === "eco") {
-                var needed = it.nature === "retro" ? nbRetro > 0 : nbMde > 0;
-                if (needed) {
-                    res.total++;
-                    if (isFilled(vals[it.cell])) res.done++;
-                    else manque(it.cell, "Gain estimé (" + (it.nature === "retro" ? "rétro-commissioning" : "MDE") + ") à saisir", null);
-                } else if (isFilled(vals[it.cell]) && Number(vals[it.cell]) > 0) {
-                    res.alertes.push({ niv: "attention", cell: it.cell,
-                        msg: "Un gain est saisi (" + (it.nature === "retro" ? "rétro-commissioning" : "MDE") + ") mais aucune action correspondante." });
-                }
+            if (it.k === "pompe") {
+                if (itemHidden(fiche, it, vals)) return;
+                var pc = pompeCalc(fiche, vals, it);
+                res.total++;
+                if (pc.saisi) res.done++;
+                else manque(it.cell, "Plaque de la pompe " + it.pump + " (photo, puissance, tension, intensité)", it.groupe);
+                pc.alertes.forEach(function (a) { res.alertes.push({ niv: a.niv, cell: it.cell, label: "Pompe " + it.pump + (fiche.multi && it.inst ? " (" + fiche.multi.libelle + " " + it.inst + ")" : ""), msg: a.msg }); });
                 return;
             }
             if (it.k !== "field") return;
@@ -453,7 +802,7 @@ window.RetroManager = (function () {
                 else if (NEGATIF_OUI.test(it.label)) defav = val === "Oui";
                 else if (!NON_CONSTAT.test(it.label) &&
                     (/\?/.test(it.label) || /sont-|fait-|dispose|a-t-il|est-il|est-elle/.test(it.label))) defav = val === "Non";
-                if (defav) res.constats.push({ cell: it.cell, label: shortLabel(it.label), valeur: val });
+                if (defav) res.constats.push({ cell: it.cell, label: shortLabel(it.label), valeur: val, code: it.codeAction || null });
             }
         });
 
@@ -462,17 +811,6 @@ window.RetroManager = (function () {
             if (lignesRempli) res.done++;
             else manque("tableau", "Tableau de l'éclairage (nombre et puissance par type)", null);
         }
-
-        // économie : gains supérieurs à la consommation
-        fiche.items.forEach(function (it) {
-            if (it.k === "calc" && it.eco && /^[A-Z]+\d+-/.test(it.formula || "")) {
-                var r = evalCalc(fiche, vals, it);
-                if (typeof r === "number" && r < 0) {
-                    res.alertes.push({ niv: "erreur", cell: it.cell, label: "Économies",
-                        msg: "Les gains saisis dépassent la consommation annuelle du poste." });
-                }
-            }
-        });
 
         // constats défavorables sans aucune action
         if (res.constats.length && nbRetro + nbMde === 0) {
@@ -506,12 +844,13 @@ window.RetroManager = (function () {
     // puis champs dans l'ordre de la fiche, puis ordre de prise de vue.
     function photoOrder(data) {
         var list = [];
-        SCHEMA.fiches.forEach(function (fiche) {
-            if (!isConcernee(data, fiche.id)) return;
+        SCHEMA.fiches.forEach(function (base) {
+            if (!isConcernee(data, base.id)) return;
+            var fiche = getFiche(data, base.id);
             var fd = ficheData(data, fiche.id);
             var cells = ["_general"];
             fiche.items.forEach(function (it) {
-                if (it.k === "field" || it.k === "libre" || it.k === "action") cells.push(it.cell);
+                if (it.k === "field" || it.k === "libre" || it.k === "action" || it.k === "pompe") cells.push(it.cell);
                 if (it.k === "ligne2") cells.push(it.cellA);
                 if (it.k === "group" && it.presence) cells.push(it.presence);
             });
@@ -587,7 +926,9 @@ window.RetroManager = (function () {
     function labelOfCell(fiche, cell) {
         if (cell === "_general") return "Vue générale";
         var it = fiche.byCell[cell];
-        if (it && it.label) return shortLabel(it.label);
+        var prefix = "";
+        if (it && fiche.multi && it.inst) prefix = fiche.multi.libelle.charAt(0).toUpperCase() + fiche.multi.libelle.slice(1) + " " + it.inst + " - ";
+        if (it && it.label) return prefix + shortLabel(it.label);
         var found = null;
         fiche.items.forEach(function (x) {
             if ((x.k === "libre" || x.k === "action") && x.cell === cell) found = x.label || (x.nature + " " + x.n);
@@ -617,6 +958,8 @@ window.RetroManager = (function () {
         var refs = refsByPhoto(data);
         var order = photoOrder(data);
         var writes = [];
+        var extensions = [];      // cellules des piscines / jacuzzis n°3 et suivants (absentes du modèle Excel)
+        var plaquesOut = [];
         var fichesOut = [];
         var alertes = [];
         var analyses = analyzeAll(data);
@@ -627,19 +970,54 @@ window.RetroManager = (function () {
             writes.push(w);
         }
 
-        SCHEMA.fiches.forEach(function (fiche) {
+        SCHEMA.fiches.forEach(function (baseFiche) {
+            var fiche = getFiche(data, baseFiche.id);
             var concernee = isConcernee(data, fiche.id);
             var fd = ficheData(data, fiche.id);
             var vals = fd.vals;
             var an = analyses[fiche.id];
+            var nbInst = fiche.multi ? instCount(fiche, vals) : null;
             var out = {
                 id: fiche.id, feuille: fiche.feuille, titre: fiche.titre, concernee: concernee,
                 avancement: { renseignes: an.done, attendus: an.total, pourcent: an.pct },
-                actions: { retroCommissioning: [], mde: [] },
-                economie: {}
+                actions: { retroCommissioning: [], mde: [] }
             };
+            if (nbInst) out.nombreDe = { element: fiche.multi.libelle, nombre: nbInst, dansLeModele: fiche.multi.copieDe };
             fichesOut.push(out);
             if (!concernee) return;
+
+            // à remplir ailleurs : consommations annuelles (Wiffor), gains et réduction (artefact Bungalow 2)
+            out.aRemplirParWiffor = baseFiche.wiffor.map(function (w) { return { cellule: w.cell, libelle: w.label, unite: w.unite }; });
+            out.aRemplirParArtefact = baseFiche.economie.map(function (e) { return { cellule: e.cell, libelle: e.label, nature: e.nature, formule: !!e.calcule }; });
+
+            // cellule du modèle d'une cellule copiée (E20#3 → E20)
+            function modelCell(c) { return String(c).replace(/#\d+$/, ""); }
+            // écrit dans le modèle, ou, pour une piscine / un jacuzzi n°3 et suivants, dans les extensions
+            function put(it, cell, valeur, extra) {
+                if (it.ext) {
+                    var e = { feuille: fiche.feuille, bloc: it.ext.bloc, instance: it.ext.instance, copieDe: fiche.multi.copieDe,
+                              celluleModele: modelCell(cell), valeur: valeur };
+                    if (extra) Object.keys(extra).forEach(function (k) { e[k] = extra[k]; });
+                    extensions.push(e);
+                } else {
+                    write(fiche.feuille, cell, valeur, extra);
+                }
+            }
+
+            // plaques signalétiques : puissance de pompe commentée + photos de plaque rattachées à ce commentaire
+            var plaqueParPuissance = {};
+            fiche.items.forEach(function (it) {
+                if (it.k === "pompe" && !itemHidden(fiche, it, vals)) (plaqueParPuissance[it.puisCell] = plaqueParPuissance[it.puisCell] || []).push(it);
+            });
+            function plaqueTexte(it, pc) {
+                var f = function (x) { return String(x).replace(".", ","); };
+                var parts = [];
+                if (num(vals[it.cell + ".p"])) parts.push(f(num(vals[it.cell + ".p"])) + " W " + (vals[it.cell + ".pt"] === "absorbee" ? "absorbés" : "utiles"));
+                if (num(vals[it.cell + ".u"])) parts.push(f(num(vals[it.cell + ".u"])) + " V");
+                if (num(vals[it.cell + ".i"])) parts.push(f(num(vals[it.cell + ".i"])) + " A");
+                if (num(vals[it.cell + ".q"])) parts.push(f(num(vals[it.cell + ".q"])) + " m3/h");
+                return "Plaque pompe " + it.pump + " : " + parts.join(", ") + (pc.pAbs ? " (≈ " + pc.pAbs + " W absorbés)" : "");
+            }
 
             // première cellule de commentaire visible : reçoit les photos "générales"
             var firstCommentCell = null;
@@ -652,6 +1030,11 @@ window.RetroManager = (function () {
             function commentFor(cell) {
                 var txt = (fd.coms[cell] || "").trim();
                 var ids = (fd.photos[cell] || []).filter(function (id) { return refs[id]; });
+                (plaqueParPuissance[cell] || []).forEach(function (pi) {
+                    var pc = pompeCalc(fiche, vals, pi);
+                    ids = ids.concat((fd.photos[pi.cell] || []).filter(function (id) { return refs[id]; }));
+                    if (pc.saisi) txt = (txt ? txt + " — " : "") + plaqueTexte(pi, pc);
+                });
                 if (cell === firstCommentCell) {
                     ids = ids.concat((fd.photos._general || []).filter(function (id) { return refs[id]; }));
                 }
@@ -666,6 +1049,11 @@ window.RetroManager = (function () {
             fiche.items.forEach(function (it) {
                 if (it.k === "section") section = it.nom;
 
+                if (it.k === "group" && it.presenceCell) {
+                    // piscine / jacuzzi n°1 et n°2 : le nombre d'éléments remplace les cases « présent ? »
+                    write(fiche.feuille, it.presenceCell, it.inst <= nbInst ? "Oui" : "Non", { libelle: it.nom + " : présent ?" });
+                    return;
+                }
                 if (it.k === "group" && it.presence) {
                     if (isFilled(vals[it.presence]) && !groupHidden(fiche, it, vals)) {
                         write(fiche.feuille, it.presence, vals[it.presence], { libelle: it.nom + " : présent ?" });
@@ -674,10 +1062,12 @@ window.RetroManager = (function () {
                 }
                 if (it.k === "ligne2") {
                     if (itemHidden(fiche, it, vals)) return;
+                    var lp = lignePuissanceW(vals, it);
                     if (isFilled(vals[it.cellA])) write(fiche.feuille, it.cellA, Number(vals[it.cellA]), { libelle: it.label + " — nombre" });
-                    if (isFilled(vals[it.cellB])) {
-                        write(fiche.feuille, it.cellB, Number((Number(vals[it.cellB]) / 1000).toFixed(6)),
-                            { libelle: it.label + " — puissance unitaire (kW)", saisieOrigine: Number(vals[it.cellB]) + " W" });
+                    if (lp.unitaire > 0 && (isFilled(vals[it.cellB]) || lp.estimee)) {
+                        var lm = { libelle: it.label + " — puissance unitaire (kW)", saisieOrigine: lp.unitaire + " W" };
+                        if (lp.estimee) { lm.estimee = true; lm.saisieOrigine += " (estimée : puissance type de l'audit)"; }
+                        write(fiche.feuille, it.cellB, Number((lp.unitaire / 1000).toFixed(6)), lm);
                     }
                     return;
                 }
@@ -695,39 +1085,58 @@ window.RetroManager = (function () {
                     }
                     return;
                 }
-                if (it.k === "eco") {
-                    if (isFilled(vals[it.cell])) {
-                        write(fiche.feuille, it.cell, Number(vals[it.cell]), { libelle: it.label });
-                        out.economie[it.nature === "retro" ? "gainRetroCommissioningKwh" : "gainMdeKwh"] = Number(vals[it.cell]);
-                    }
-                    return;
-                }
                 if (it.k === "calc") {
                     if (it.ecrire) {
                         var cv = evalCalc(fiche, vals, it);
-                        if (typeof cv === "number") write(fiche.feuille, it.cell, Math.round(cv * 100) / 100,
+                        if (typeof cv === "number") put(it, it.cell, Math.round(cv * 100) / 100,
                             { libelle: it.label, calculePar: "ViZion", note: it.noteModele });
                     }
+                    return;
+                }
+                if (it.k === "pompe") {
+                    if (itemHidden(fiche, it, vals)) return;
+                    var pc = pompeCalc(fiche, vals, it);
+                    if (!pc.saisi) return;
+                    plaquesOut.push({
+                        feuille: fiche.feuille, fiche: fiche.titre, element: fiche.multi ? fiche.multi.libelle : null,
+                        instance: it.inst || null, pompe: it.pump,
+                        celluleReponse: modelCell(it.okCell), cellulePuissance: modelCell(it.puisCell),
+                        plaque: {
+                            puissanceW: num(vals[it.cell + ".p"]) || null, typePuissance: vals[it.cell + ".pt"] === "absorbee" ? "absorbée" : "utile",
+                            tensionV: num(vals[it.cell + ".u"]) || null, intensiteA: num(vals[it.cell + ".i"]) || null,
+                            phases: vals[it.cell + ".ph"] === "tri" ? "triphasé" : "monophasé", debitM3h: num(vals[it.cell + ".q"]) || null
+                        },
+                        calcul: {
+                            puissanceAbsorbeeW: pc.pAbs || null, methode: pc.methode,
+                            debitM3h: pc.q || null, debitSource: pc.qSource, volumeM3: pc.vol || null,
+                            bornesM3h: pc.max ? [pc.min, pc.max] : null,
+                            dimensionnement: pc.verdict === "ok" ? "adaptée" : (pc.verdict === "sous" ? "sous-dimensionnée" : (pc.verdict === "sur" ? "surdimensionnée" : null)),
+                            fiable: pc.certain
+                        },
+                        sourceDonnees: vals[it.cell + ".src"] || "saisie sur place"
+                    });
                     return;
                 }
                 if (it.k !== "field") return;
                 if (itemHidden(fiche, it, vals)) return;
 
                 var meta = { libelle: shortLabel(it.label), section: section };
+                if (fiche.multi && it.inst) meta.libelle = fiche.multi.libelle.charAt(0).toUpperCase() + fiche.multi.libelle.slice(1) + " " + it.inst + " — " + meta.libelle;
+                if (fd.auto && fd.auto[it.cell]) meta.calculeParPlaque = true;
                 if (it.noteModele) meta.note = it.noteModele;
                 if (it.ecraseFormule) meta.ecraseFormule = true;   // la cellule du modèle contient une formule à remplacer
                 if (it.cells) {
                     it.cells.forEach(function (c) {
-                        if (isFilled(vals[c])) write(fiche.feuille, c, vals[c], meta);
+                        if (isFilled(vals[c])) put(it, c, vals[c], meta);
                     });
                 } else if (isFilled(vals[it.cell])) {
                     var value = vals[it.cell];
                     if (it.type === "nombre") value = Number(value);
-                    write(fiche.feuille, it.cell, value, meta);
+                    put(it, it.cell, value, meta);
                 }
                 if (it.comment) {
                     var ct = commentFor(it.cell);
-                    if (ct) write(fiche.feuille, it.comment, ct, { libelle: "Commentaire — " + shortLabel(it.label) });
+                    if (ct) put(it, it.comment, ct, { libelle: "Commentaire — " + meta.libelle });
                 }
             });
 
@@ -799,7 +1208,8 @@ window.RetroManager = (function () {
 
         /* ---- Photos ---- */
         var photosOut = order.map(function (p) {
-            var fiche = fichesById[p.fiche];
+            var fiche = getFiche(data, p.fiche);
+            var pit = fiche.byCell[p.cell];
             var slot = SCHEMA.photos.emplacements[p.ref - 1] || null;
             return {
                 ref: p.ref,
@@ -807,7 +1217,9 @@ window.RetroManager = (function () {
                 fiche: fiche.titre,
                 feuille: fiche.feuille,
                 champ: labelOfCell(fiche, p.cell),
-                cellule: p.cell === "_general" ? null : p.cell,
+                cellule: (p.cell === "_general" || /^x:/.test(p.cell) || (pit && pit.ext)) ? null : p.cell,
+                instance: pit && pit.inst ? pit.inst : undefined,
+                plaque: /^x:/.test(p.cell) || undefined,
                 legende: (data.photos[p.id] && data.photos[p.id].legende) || "",
                 emplacement: slot ? { feuille: SCHEMA.photos.feuille, etiquette: slot.etiquette, image: slot.image } : null,
                 horsModele: p.ref > MAX_PHOTOS
@@ -846,6 +1258,17 @@ window.RetroManager = (function () {
             alertes: alertes,
             ecritures: writes
         };
+        if (plaquesOut.length) json.plaques = plaquesOut;
+        if (extensions.length) {
+            json.extensions = extensions;
+            json.blocsSupplementaires = SCHEMA.fiches.filter(function (f) { return f.multi; }).map(function (f) {
+                var n = instCount(f, ficheData(data, f.id).vals);
+                if (n <= f.multi.copieDe || !isConcernee(data, f.id)) return null;
+                var list = [];
+                for (var k = f.multi.copieDe + 1; k <= n; k++) list.push(k);
+                return { feuille: f.feuille, bloc: f.id, element: f.multi.libelle, copieDe: f.multi.copieDe, instances: list };
+            }).filter(Boolean);
+        }
 
         var photoJobs = order.map(function (p, i) {
             return { id: p.id, path: photosOut[i].fichier };
@@ -890,7 +1313,14 @@ window.RetroManager = (function () {
         shortLabel: shortLabel,
         buildExport: buildExport,
         frDate: frDate,
-        isFilled: isFilled
+        isFilled: isFilled,
+        itemFilled: itemFilled,
+        getInstances: getInstances,
+        setInstances: setInstances,
+        pompeCalc: pompeCalc,
+        autoFill: autoFill,
+        seedKnown: seedKnown,
+        ligneInfo: ligneInfo
     };
 
 })();

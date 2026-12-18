@@ -22,7 +22,7 @@
 }
 
 .container::before {
-    content: "v2026.10.29-44";
+    content: "v2026.10.29-45";
     position: absolute;
     top: 14px;
     right: 14px;
@@ -3746,4 +3746,265 @@ select.retro-input option {
     .retro-point-fields {
         grid-template-columns: 1fr;
     }
+}
+
+/* =========================
+   RÉTRO — sous-fenêtres (couleurs d'avancement), plaques, listes
+========================= */
+
+/* fenêtre d'un groupe : neutre → plus foncée quand « Oui » → verte quand tout est renseigné → grise si absent */
+.retro-win {
+    transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.retro-win-l2 {
+    margin: 12px 0;
+    border-radius: 14px;
+}
+
+.retro-win-l2 > .retro-group-head {
+    padding: 9px 12px;
+}
+
+.retro-win-l2 .retro-group-name {
+    font-size: 13px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.retro-win.is-open {
+    background: rgba(12, 17, 9, 0.62);
+    border-color: rgba(227, 205, 139, 0.5);
+}
+
+.retro-win.is-open .retro-win-l2 {
+    background: rgba(0, 0, 0, 0.22);
+}
+
+.retro-win.is-todo {
+    border-left: 4px solid #E8B84A;
+}
+
+.retro-win.is-complete {
+    background: rgba(63, 112, 54, 0.3);
+    border-color: #7FBF73;
+    border-left: 4px solid #7FBF73;
+}
+
+.retro-win.is-complete > .retro-group-head .retro-group-name {
+    color: #CFEFC4;
+}
+
+.retro-win.is-absent {
+    opacity: 0.6;
+    background: rgba(120, 120, 120, 0.12);
+    border-style: dashed;
+}
+
+.retro-win-count {
+    margin-left: auto;
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(232, 184, 74, 0.6);
+    color: #E8B84A;
+    font-size: 12px;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+.retro-win-count:empty {
+    display: none;
+}
+
+.retro-win.is-complete > .retro-group-head .retro-win-count {
+    border-color: #7FBF73;
+    background: rgba(127, 191, 115, 0.18);
+    color: #CFEFC4;
+}
+
+.retro-win.is-absent > .retro-group-head .retro-win-count {
+    border-color: rgba(196, 190, 168, 0.5);
+    color: #C4BEA8;
+}
+
+.retro-win-l1 .retro-group-head .retro-win-count,
+.retro-win-l2 .retro-group-head .retro-win-count {
+    margin-right: 6px;
+}
+
+/* section (carte) complète */
+.retro-card.is-complete {
+    box-shadow: inset 4px 0 0 #7FBF73;
+}
+
+.retro-card .section-title .retro-win-count {
+    margin-left: 12px;
+    vertical-align: middle;
+    font-size: 12px;
+}
+
+.retro-card.is-complete .section-title .retro-win-count {
+    border-color: #7FBF73;
+    background: rgba(127, 191, 115, 0.18);
+    color: #CFEFC4;
+}
+
+/* valeur déduite d'une plaque signalétique */
+.retro-field.is-auto .retro-label::after {
+    content: " · calculé d'après la plaque";
+    color: #9ED48F;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+/* nombre de piscines / jacuzzis */
+.retro-stepper {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 10px 0 6px;
+}
+
+.retro-stepper-label {
+    color: #F2ECD8;
+    font-weight: 700;
+}
+
+.retro-stepper-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    border: 1px solid rgba(227, 205, 139, 0.45);
+    background: rgba(36, 46, 30, 0.55);
+    color: #F2ECD8;
+    font-size: 22px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.retro-stepper-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.retro-stepper-val {
+    min-width: 28px;
+    text-align: center;
+    color: #E3CD8B;
+    font-size: 20px;
+}
+
+/* plaque signalétique d'une pompe */
+.retro-pompe {
+    margin: 10px 0;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px dashed rgba(227, 205, 139, 0.45);
+    background: rgba(0, 0, 0, 0.16);
+}
+
+.retro-pompe-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    color: #F2ECD8;
+}
+
+.retro-pompe-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px 12px;
+    margin-top: 10px;
+}
+
+.retro-pompe-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.retro-pompe-cell > span {
+    color: #C4BEA8;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.retro-pompe-out {
+    margin-top: 10px;
+    color: #E7E1CC;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.retro-pompe-out small {
+    color: #C4BEA8;
+}
+
+.retro-pompe-todo {
+    color: #E8B84A;
+}
+
+.retro-pompe-verdict {
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: rgba(127, 191, 115, 0.18);
+    border: 1px solid #7FBF73;
+}
+
+.retro-pompe-verdict.is-sous,
+.retro-pompe-verdict.is-sur {
+    background: rgba(229, 143, 128, 0.16);
+    border-color: #E58F80;
+}
+
+.retro-pompe-verdict.is-indicatif {
+    border-style: dashed;
+}
+
+/* action : liste TIPEE au-dessus du texte */
+.retro-action-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.retro-action-select {
+    font-size: 14px;
+}
+
+/* puissances courantes de l'éclairage */
+.retro-chips-mini {
+    justify-content: flex-start;
+    margin-top: 6px;
+}
+
+.retro-chips-mini .retro-chip {
+    padding: 5px 10px;
+    font-size: 12px;
+}
+
+.retro-ligne-out.is-estime {
+    color: #E8B84A;
+}
+
+@media (max-width: 560px) {
+    .retro-pompe-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.retro-pompe .retro-seg {
+    display: flex;
+    width: 100%;
+}
+
+.retro-pompe .retro-seg-btn {
+    flex: 1 1 0;
+    padding: 9px 6px;
+    font-size: 13px;
+    white-space: nowrap;
 }

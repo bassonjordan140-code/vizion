@@ -18,7 +18,7 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, "rc-vizion.js"), "utf8"), g
     const r = await g.RCV.appliquer(JSZip, fs.readFileSync(modele), J, photos);
     const rap = r.rapport;
     console.log(JSON.stringify({ ecritures: rap.ecritures, rates: rap.rates, feuillesInconnues: rap.inconnues, surFormule: rap.surFormule,
-        ecrases: rap.ecrases.length, detailEcrases: rap.ecrases.slice(0,5), lignesSyntheseAjoutees: rap.lignesSyntheseAjoutees, photos: rap.photos }, null, 1));
+        ecrases: rap.ecrases.length, detailEcrases: rap.ecrases.slice(0,5), lignesSyntheseAjoutees: rap.lignesSyntheseAjoutees, photos: rap.photos, nonPlaces: rap.nonPlaces, aRemplirParWiffor: rap.aRemplirParWiffor.length + " fiche(s)", aRemplirParArtefact: rap.aRemplirParArtefact.length + " fiche(s)" }, null, 1));
     fs.writeFileSync(sortie, r.out);
     process.exit(rap.rates.length || rap.inconnues.length || rap.surFormule.length ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

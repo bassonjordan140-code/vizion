@@ -109,7 +109,7 @@ async function appliquer(JSZip,buf,json,photos){
  const dansRapport=c=>pl(c.f)==='rapport',r1=await RC().ecrire(W,A.ch.filter(c=>!dansRapport(c)));
  let r=r1;const cr=A.ch.filter(dansRapport);
  if(cr.length){const W2=await RC().lire(JSZip,r1.out),r2=await RC().ecrire(W2,cr);r={out:r2.out,rates:r1.rates.concat(r2.rates)}}
- return{out:r.out,rapport:{ecritures:A.ch.length-r.rates.length,rates:r.rates,inconnues:A.inconnues,surFormule:A.surFormule,ecrases:A.ecrases,lignesSyntheseAjoutees:nouvelles,photos:ph}}}
+ return{out:r.out,rapport:{ecritures:A.ch.length-r.rates.length,rates:r.rates,inconnues:A.inconnues,surFormule:A.surFormule,ecrases:A.ecrases,lignesSyntheseAjoutees:nouvelles,photos:ph,nonPlaces:(json.extensions||[]).length?{motif:'Le modèle Excel ne prévoit que 2 piscines et 2 jacuzzis : blocs n°3 et suivants à ajouter à la main',blocs:json.blocsSupplementaires||[],cellules:json.extensions.length}:null,aRemplirParWiffor:(json.fiches||[]).filter(f=>f.concernee&&(f.aRemplirParWiffor||[]).length).map(f=>({fiche:f.titre,cellules:f.aRemplirParWiffor.map(w=>w.cellule)})),aRemplirParArtefact:(json.fiches||[]).filter(f=>f.concernee&&(f.aRemplirParArtefact||[]).length).map(f=>({fiche:f.titre,cellules:f.aRemplirParArtefact.map(w=>w.cellule)}))}}}
 
 root.RCV={reconnu,analyser,appliquer,preparer};
 })(typeof window!=='undefined'?window:globalThis);

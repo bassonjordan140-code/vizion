@@ -85,6 +85,7 @@
     document.addEventListener("visibilitychange", function () { if (document.hidden) flushSave(); });
 
     function setVal(fd, cell, value) {
+        if (fd.auto) delete fd.auto[cell];   // saisie à la main : on ne la recalcule plus
         if (value === undefined || value === null || value === "" || (typeof value === "number" && isNaN(value))) {
             delete fd.vals[cell];
         } else {
@@ -141,6 +142,7 @@
         data = R.load(hotelIndex);
         R.setCurrentHotel(hotelIndex);
         if (!data.meta.dateVisite) data.meta.dateVisite = today();
+        var repris = R.seedKnown(hotelIndex, data);
 
         document.getElementById("retroHotelName").textContent = hotelLabel(hotelIndex);
         var ref = R.hotelRef(hotelIndex);
@@ -160,6 +162,7 @@
         selectTab(currentTab && currentTab !== "" ? currentTab : SCHEMA.fiches[0].id);
         updateKpis();
         scheduleSave();
+        if (repris) status("Plaques signalétiques relevées sur les photos de l'audit reprises dans la fiche Piscine.", "ok");
     }
 
     document.getElementById("retroChangeHotel").addEventListener("click", function () {
@@ -264,9 +267,52 @@
        FICHE
     ========================= */
 
+    var windows = [];      // « sous-fenêtres » de la fiche affichée : { node, level, g, rows, counter }
+    var actionRows = [];   // lignes d'action : { sel, ta, item }
+    var pompeRows = [];    // plaques signalétiques : { out, item }
+
+    function nomAffiche(nom) {
+        return String(nom || "").replace(/\s*\(Pr[ée]ciser[^)]*\)\s*/i, " ").trim();
+    }
+
+    // « Nombre de piscines » : le modèle Excel n'a que 2 blocs, les suivants sont exportés à part
+    function instanceStepper(fid, fiche, fd) {
+        var m = fiche.multi;
+        var wrap = h("div", "retro-stepper");
+        wrap.appendChild(h("span", "retro-stepper-label", "Nombre de " + esc(m.pluriel)));
+        var n = R.getInstances(data, fid);
+        var minus = btn("retro-stepper-btn", "−", function () { change(-1); });
+        minus.setAttribute("aria-label", "Retirer une " + m.libelle);
+        var plus = btn("retro-stepper-btn", "+", function () { change(1); });
+        plus.setAttribute("aria-label", "Ajouter une " + m.libelle);
+        wrap.appendChild(minus);
+        wrap.appendChild(h("b", "retro-stepper-val", String(n)));
+        wrap.appendChild(plus);
+        minus.disabled = n <= 1;
+        plus.disabled = n >= 8;
+        if (n > m.copieDe) {
+            wrap.appendChild(h("small", "retro-note",
+                "Le modèle Excel prévoit " + m.copieDe + " " + esc(m.pluriel) + " : les suivantes sont exportées à part (Bungalow 2 / Excel à adapter)."));
+        }
+        function change(d) {
+            var cur = R.getInstances(data, fid);
+            var next = cur + d;
+            if (next < 1 || next > 8) return;
+            if (d < 0) {
+                var filled = fiche.items.some(function (x) { return x.inst === cur && x.k !== "group" && R.itemFilled(fd, x); });
+                if (filled && !confirm("Retirer la " + m.libelle + " " + cur + " ? Ce qui a été saisi pour ce bloc ne sera plus exporté.")) return;
+            }
+            R.setInstances(data, fid, next);
+            flushSave();
+            selectTab(fid);
+        }
+        return wrap;
+    }
+
     function renderFiche(fid) {
-        var fiche = R.ficheDef(fid);
+        var fiche = R.ficheDef(fid, data);
         var fd = R.ficheData(data, fid);
+        windows = []; actionRows = []; pompeRows = [];
 
         // en-tête de fiche
         var head = h("div", "module-detail-card retro-fiche-head");
@@ -281,7 +327,8 @@
         head.appendChild(sw);
         head.appendChild(h("p", "section-hint retro-hint",
             "Cochée automatiquement dès qu'une donnée est saisie. Décochez-la si le système n'existe pas sur le site : " +
-            "elle n'apparaîtra pas dans le rapport."));
+            "elle n'apparaîtra pas dans le rapport. Les consommations annuelles (Wiffor) et les économies (Bungalow 2) ne se saisissent pas ici."));
+        if (fiche.multi) head.appendChild(instanceStepper(fid, fiche, fd));
         var gen = h("div", "retro-general-photo");
         gen.appendChild(photoButton(fid, "_general", "Photo générale de la fiche"));
         var genThumbs = h("div", "retro-thumbs");
@@ -294,15 +341,52 @@
         issuesNode = h("details", "retro-issues module-detail-card");
         panelEl.appendChild(issuesNode);
 
-        var card = null, target = null, actionsBlock = null;
+        var card = null, target = null, secWin = null, l1 = null, l2 = null;
+
+        function wins() { return [secWin, l1, l2].filter(Boolean); }
+        function addRow(entry) {
+            rows.push(entry);
+            wins().forEach(function (w) { w.rows.push(entry); });
+        }
+
+        function makeWindow(it, level, parentEl) {
+            var node = h("div", "retro-group retro-win retro-win-l" + level);
+            var gh = h("div", "retro-group-head");
+            gh.appendChild(h("span", "retro-group-name", esc(nomAffiche(it.nom))));
+            var counter = h("span", "retro-win-count");
+            gh.appendChild(counter);
+            if (it.presence) {
+                gh.appendChild(photoButton(fid, it.presence, it.nom));
+                gh.appendChild(segmented(fd, it.presence, ["Oui", "Non"], "Présent ?"));
+            }
+            node.appendChild(gh);
+            if (it.presence) {
+                var th = h("div", "retro-thumbs");
+                th.dataset.cell = it.presence;
+                node.appendChild(th);
+                renderThumbs(fid, it.presence, th);
+            }
+            var body = h("div", "retro-group-body");
+            node.appendChild(body);
+            parentEl.appendChild(node);
+            var win = { node: node, body: body, g: it, level: level, rows: [], counter: counter };
+            windows.push(win);
+            groupNodes.push({ node: node, body: body, g: it, win: win });
+            return win;
+        }
 
         fiche.items.forEach(function (it) {
             if (it.k === "section") {
                 card = h("section", "module-detail-card retro-card");
-                card.appendChild(h("h2", "section-title", esc(it.nom)));
+                var title = h("h2", "section-title", esc(it.nom));
+                var secCount = h("span", "retro-win-count");
+                title.appendChild(secCount);
+                card.appendChild(title);
                 panelEl.appendChild(card);
                 target = card;
-                actionsBlock = null;
+                secWin = { node: card, level: 0, g: null, rows: [], counter: secCount };
+                windows.push(secWin);
+                l1 = null; l2 = null;
                 return;
             }
             if (!card) return;
@@ -312,50 +396,41 @@
             }
             if (it.k === "group") {
                 if (it.niv === 1) {
-                    var g = h("div", "retro-group");
-                    var gh = h("div", "retro-group-head");
-                    gh.appendChild(h("span", "retro-group-name", esc(it.nom)));
-                    if (it.presence) {
-                        gh.appendChild(photoButton(fid, it.presence, it.nom));
-                        gh.appendChild(segmented(fd, it.presence, ["Oui", "Non"], "Présent ?"));
-                    }
-                    g.appendChild(gh);
-                    var body = h("div", "retro-group-body");
-                    if (it.presence) {
-                        var th = h("div", "retro-thumbs");
-                        th.dataset.cell = it.presence;
-                        g.appendChild(th);
-                        renderThumbs(fid, it.presence, th);
-                    }
-                    g.appendChild(body);
-                    card.appendChild(g);
-                    groupNodes.push({ node: g, body: body, g: it });
-                    target = body;
+                    l1 = makeWindow(it, 1, card);
+                    l2 = null;
+                    target = l1.body;
                 } else {
-                    var sg = h("div", "retro-subgroup", esc(it.nom));
-                    target.appendChild(sg);
-                    groupNodes.push({ node: sg, g: it, light: true });
+                    l2 = makeWindow(it, 2, l1 ? l1.body : card);
+                    target = l2.body;
                 }
                 return;
             }
             if (it.k === "field") {
                 var row = fieldRow(fid, fd, it);
                 target.appendChild(row);
-                rows.push({ node: row, item: it });
+                addRow({ node: row, item: it });
+                return;
+            }
+            if (it.k === "pompe") {
+                var pr = pompeRow(fid, fd, it);
+                target.appendChild(pr.node);
+                pompeRows.push({ out: pr.out, node: pr.node, item: it });
+                addRow({ node: pr.node, item: it });
                 return;
             }
             if (it.k === "ligne2") {
                 var lr = ligneRow(fd, it);
                 target.appendChild(lr.node);
                 ligneNodes.push({ out: lr.out, item: it });
+                addRow({ node: lr.node, item: it });
                 return;
             }
             if (it.k === "calc") {
-                var cr = h("div", "retro-calc" + (it.eco ? " is-eco" : ""));
+                var cr = h("div", "retro-calc");
                 cr.innerHTML = '<span class="retro-calc-label">' + esc(it.label) + '</span><b class="retro-calc-out"></b>' +
                     (it.noteModele ? '<small class="retro-note">' + esc(it.noteModele) + '</small>' : "");
                 target.appendChild(cr);
-                calcNodes.push({ node: cr.querySelector(".retro-calc-out"), item: it });
+                calcNodes.push({ node: cr.querySelector(".retro-calc-out"), row: cr, item: it });
                 return;
             }
             if (it.k === "action") {
@@ -370,24 +445,30 @@
                 var wrap = h("div", "retro-action-row");
                 wrap.dataset.cell = it.cell;
                 wrap.appendChild(h("span", "retro-action-n", it.n));
-                wrap.appendChild(ta);
+                var box = h("div", "retro-action-box");
+                var cat = fiche.catalogue || {};
+                var sel = null;
+                if (it.nature === "retro" && Object.keys(cat).length) {
+                    sel = h("select", "retro-input retro-action-select");
+                    sel.setAttribute("aria-label", "Action de la liste TIPEE n°" + it.n);
+                    sel.appendChild(new Option("Choisir une action de la liste TIPEE…", ""));
+                    Object.keys(cat).forEach(function (code) {
+                        var o = new Option(code + " — " + cat[code], code);
+                        o.dataset.code = code;
+                        sel.appendChild(o);
+                    });
+                    sel.addEventListener("change", function () {
+                        if (!sel.value) return;
+                        ta.value = sel.value + " - " + cat[sel.value];
+                        setVal(fd, it.cell, ta.value);
+                        onChange();
+                    });
+                    box.appendChild(sel);
+                }
+                box.appendChild(ta);
+                wrap.appendChild(box);
                 target.appendChild(wrap);
-                return;
-            }
-            if (it.k === "eco") {
-                var er = h("div", "retro-eco");
-                er.appendChild(h("label", "", esc(it.label)));
-                var inp = h("input");
-                inp.type = "number"; inp.step = "any"; inp.inputMode = "decimal";
-                inp.value = fd.vals[it.cell] !== undefined ? fd.vals[it.cell] : "";
-                inp.addEventListener("input", function () {
-                    setVal(fd, it.cell, inp.value === "" ? undefined : Number(inp.value));
-                    onChange();
-                });
-                er.appendChild(inp);
-                er.appendChild(h("span", "retro-unit", "kWh/an"));
-                er.dataset.cell = it.cell;
-                target.appendChild(er);
+                actionRows.push({ sel: sel, ta: ta, item: it });
                 return;
             }
             if (it.k === "libre") {
@@ -423,6 +504,7 @@
             });
         }
         mark();
+        wrap._sync = mark;
         return wrap;
     }
 
@@ -437,6 +519,7 @@
             it.options.forEach(function (o) { sel.appendChild(new Option(o, o)); });
             sel.value = fd.vals[cell] || "";
             sel.addEventListener("change", function () { setVal(fd, cell, sel.value); onChange(); });
+            sel._sync = function () { sel.value = fd.vals[cell] || ""; };
             return sel;
         }
 
@@ -483,6 +566,10 @@
         }
         wrap.appendChild(input);
         if (it.unite) wrap.appendChild(h("span", "retro-unit", esc(it.unite)));
+        wrap._sync = function () {
+            var v = fd.vals[cell];
+            input.value = v === undefined || v === null ? "" : v;
+        };
         return wrap;
     }
 
@@ -496,7 +583,9 @@
         top.appendChild(label);
 
         var ctl = h("div", "retro-field-ctl");
-        ctl.appendChild(control(fd, it));
+        var ctlEl = control(fd, it);
+        ctl.appendChild(ctlEl);
+        row._sync = function () { if (ctlEl._sync) ctlEl._sync(); };
         top.appendChild(ctl);
 
         var tools = h("div", "retro-field-tools");
@@ -541,11 +630,12 @@
         var node = h("div", "retro-ligne");
         node.appendChild(h("div", "retro-label", esc(it.label)));
         var fields = h("div", "retro-ligne-fields");
+        var inputB = null;
         [[it.cellA, "Nombre", "retro-ligne-a", ""], [it.cellB, "Puissance unitaire", "retro-ligne-b", "W"]].forEach(function (d) {
             var wrap = h("div", "retro-input-wrap");
             var inp = h("input", "retro-input");
             inp.type = "number"; inp.step = "any"; inp.inputMode = "decimal";
-            inp.placeholder = d[1];
+            inp.placeholder = d[0] === it.cellB && it.defautW ? "Type : " + it.defautW : d[1];
             inp.value = fd.vals[d[0]] !== undefined ? fd.vals[d[0]] : "";
             inp.setAttribute("aria-label", it.label + " — " + d[1]);
             inp.addEventListener("input", function () {
@@ -555,11 +645,98 @@
             wrap.appendChild(inp);
             if (d[3]) wrap.appendChild(h("span", "retro-unit", d[3]));
             fields.appendChild(wrap);
+            if (d[0] === it.cellB) inputB = inp;
         });
         var out = h("div", "retro-ligne-out");
         fields.appendChild(out);
         node.appendChild(fields);
+        // puissances courantes : un appui renseigne la puissance unitaire
+        if (it.choixW && inputB) {
+            var chips = h("div", "retro-chips retro-chips-mini");
+            it.choixW.forEach(function (w) {
+                chips.appendChild(btn("retro-chip", w + " W", function () {
+                    inputB.value = w;
+                    setVal(fd, it.cellB, w);
+                    onChange();
+                }));
+            });
+            node.appendChild(chips);
+        }
         return { node: node, out: out };
+    }
+
+    // Plaque signalétique d'une pompe de filtration : saisie + contrôle du dimensionnement
+    function pompeRow(fid, fd, it) {
+        var key = it.cell;
+        var node = h("div", "retro-pompe");
+        node.dataset.cell = it.cell;
+        var head = h("div", "retro-pompe-head");
+        head.appendChild(h("b", "", esc(it.label)));
+        head.appendChild(photoButton(fid, it.cell, it.label));
+        node.appendChild(head);
+        var thumbs = h("div", "retro-thumbs");
+        thumbs.dataset.cell = it.cell;
+        node.appendChild(thumbs);
+        renderThumbs(fid, it.cell, thumbs);
+
+        var grid = h("div", "retro-pompe-grid");
+        function numField(suffix, label, unit, step) {
+            var cell = h("label", "retro-pompe-cell");
+            cell.appendChild(h("span", "", esc(label)));
+            var wrap = h("div", "retro-input-wrap");
+            var inp = h("input", "retro-input");
+            inp.type = "number"; inp.step = step || "any"; inp.inputMode = "decimal";
+            inp.value = fd.vals[key + suffix] !== undefined ? fd.vals[key + suffix] : "";
+            inp.addEventListener("input", function () {
+                setVal(fd, key + suffix, inp.value === "" ? undefined : Number(inp.value));
+                onPompeChange(fid);
+            });
+            wrap.appendChild(inp);
+            if (unit) wrap.appendChild(h("span", "retro-unit", esc(unit)));
+            cell.appendChild(wrap);
+            grid.appendChild(cell);
+        }
+        function choiceField(suffix, label, options) {
+            var cell = h("div", "retro-pompe-cell");
+            cell.appendChild(h("span", "", esc(label)));
+            var wrap = h("div", "retro-seg");
+            options.forEach(function (o) {
+                var b = btn("retro-seg-btn", esc(o[1]), function () {
+                    setVal(fd, key + suffix, o[0]);
+                    mark();
+                    onPompeChange(fid);
+                });
+                b.dataset.v = o[0];
+                wrap.appendChild(b);
+            });
+            function mark() {
+                var cur = fd.vals[key + suffix] || options[0][0];
+                Array.prototype.forEach.call(wrap.children, function (b) { b.classList.toggle("is-on", b.dataset.v === cur); });
+            }
+            mark();
+            cell.appendChild(wrap);
+            grid.appendChild(cell);
+        }
+        numField(".p", "Puissance de la plaque", "W");
+        choiceField(".pt", "Cette puissance est…", [["utile", "utile"], ["absorbee", "absorbée"]]);
+        numField(".u", "Tension", "V");
+        numField(".i", "Intensité", "A");
+        choiceField(".ph", "Alimentation", [["mono", "mono"], ["tri", "tri"]]);
+        numField(".q", "Débit (si indiqué)", "m³/h");
+        node.appendChild(grid);
+
+        var out = h("div", "retro-pompe-out");
+        node.appendChild(out);
+        return { node: node, out: out };
+    }
+
+    // une valeur de plaque a changé : on recalcule ce qu'on peut déduire et on met à jour les champs concernés
+    function onPompeChange(fid) {
+        var changed = R.autoFill(data, fid);
+        rows.forEach(function (r) {
+            if (changed.indexOf(r.item.cell) !== -1 && r.node._sync) r.node._sync();
+        });
+        onChange();
     }
 
     function libreRow(fd, it) {
@@ -606,12 +783,15 @@
 
     function refresh() {
         var fid = currentTab;
-        var fiche = R.ficheDef(fid);
+        var fiche = R.ficheDef(fid, data);
         if (!fiche) return;
         var fd = R.ficheData(data, fid);
         var vals = fd.vals;
 
-        rows.forEach(function (r) { r.node.hidden = R.itemHidden(fiche, r.item, vals); });
+        rows.forEach(function (r) {
+            r.node.hidden = R.itemHidden(fiche, r.item, vals);
+            r.node.classList.toggle("is-auto", !!(fd.auto && fd.auto[r.item.cell]));
+        });
 
         groupNodes.forEach(function (gn) {
             var hidden = R.groupHidden(fiche, gn.g, vals);
@@ -620,14 +800,36 @@
         });
 
         calcNodes.forEach(function (c) {
+            c.row.hidden = R.itemHidden(fiche, c.item, vals);
             var v = R.calcValue(data, fid, c.item);
             c.node.textContent = (typeof v === "number" ? R.formatNumber(v) : v) + (typeof v === "number" && c.item.unite ? " " + c.item.unite : "");
-            c.node.parentNode.classList.toggle("is-neg", typeof v === "number" && v < 0 && c.item.eco);
         });
 
         ligneNodes.forEach(function (l) {
-            var kw = R.ligneKw(data, fid, l.item);
-            l.out.textContent = kw ? R.formatNumber(kw) + " kW" : "";
+            var info = R.ligneInfo(data, fid, l.item);
+            l.out.textContent = info.total ? R.formatNumber(info.total / 1000) + " kW" : "";
+            l.out.classList.toggle("is-estime", !!info.estimee);
+            l.out.title = info.estimee ? "Puissance unitaire estimée (" + info.unitaire + " W, valeur type de l'audit) : saisissez la vraie valeur si vous la connaissez." : "";
+            if (info.estimee) l.out.textContent += " · " + info.unitaire + " W estimés";
+        });
+
+        pompeRows.forEach(function (p) { renderPompeOut(fiche, vals, p); });
+
+        // choix TIPEE : reflète le code écrit, grise les codes déjà pris (un code ne sert qu'une fois par fiche)
+        var pris = {};
+        actionRows.forEach(function (a) {
+            Object.keys(fiche.catalogue || {}).forEach(function (code) {
+                if ((a.ta.value || "").indexOf(code + " ") === 0 || a.ta.value === code) pris[code] = a;
+            });
+        });
+        actionRows.forEach(function (a) {
+            if (!a.sel) return;
+            var mine = "";
+            Object.keys(pris).forEach(function (code) { if (pris[code] === a) mine = code; });
+            if (a.sel.value !== mine) a.sel.value = mine;
+            Array.prototype.forEach.call(a.sel.options, function (o) {
+                if (o.dataset.code) o.disabled = !!pris[o.dataset.code] && pris[o.dataset.code] !== a;
+            });
         });
 
         // champs dont le commentaire est demandé par le modèle
@@ -641,7 +843,62 @@
             r.node.classList.toggle("is-missing-flag", false);
         });
 
+        updateWindows(fiche, fd, vals);
         updateIssues(an);
+    }
+
+    function fmt(x) { return String(x).replace(".", ","); }
+
+    function renderPompeOut(fiche, vals, p) {
+        var it = p.item;
+        var pc = R.pompeCalc(fiche, vals, it);
+        var src = vals[it.cell + ".src"];
+        var html = "";
+        if (!pc.saisi) {
+            html = '<span class="retro-pompe-todo">📷 Pas de plaque pour cette pompe : prenez-la en photo et relevez la puissance, la tension, l\'intensité (et le débit s\'il est indiqué). ' +
+                'L\'application en déduit la puissance de la pompe et son dimensionnement.</span>';
+        } else {
+            html += '<div>Puissance absorbée ≈ <b>' + fmt(pc.pAbs) + ' W</b> <small>(' + esc(pc.methode) + ')</small></div>';
+            if (pc.q) {
+                html += '<div>Débit ' + (pc.certain ? 'de la plaque' : 'estimé (indicatif)') + ' : <b>' + fmt(pc.q) + ' m³/h</b>' +
+                    (pc.certain ? "" : ' <small>(1,75 m³/h par 100 W absorbés : à confirmer avec la fiche technique du modèle)</small>') + '</div>';
+            }
+            if (pc.verdict) {
+                var txt = pc.verdict === "ok" ? "adaptée" : (pc.verdict === "sous" ? "sous-dimensionnée" : "surdimensionnée");
+                html += '<div class="retro-pompe-verdict is-' + pc.verdict + (pc.certain ? "" : " is-indicatif") + '">Bassin de ' + fmt(pc.vol) + ' m³ : le modèle attend ' +
+                    fmt(pc.min) + ' à ' + fmt(pc.max) + ' m³/h (1/4 à 1/2 du volume) → <b>' + txt + '</b>' + (pc.certain ? "" : " (indicatif)") + '</div>';
+            } else if (!(pc.vol > 0)) {
+                html += '<div class="retro-pompe-todo">Renseignez le volume du bassin pour juger le dimensionnement.</div>';
+            }
+            if (src) html += '<small class="retro-note">Valeurs relevées sur la photo de l\'audit (' + esc(src) + ').</small>';
+        }
+        p.out.innerHTML = html;
+    }
+
+    // Couleur des sous-fenêtres : plus foncée quand elle est ouverte (Oui), verte quand tout est renseigné,
+    // grise quand l'équipement est absent.
+    function updateWindows(fiche, fd, vals) {
+        windows.forEach(function (w) {
+            var visible = w.rows.filter(function (r) { return !R.itemHidden(fiche, r.item, vals); });
+            var pres = w.g && w.g.presence ? vals[w.g.presence] : null;
+            var absent = pres === "Non";
+            var lignes = visible.filter(function (r) { return r.item.k === "ligne2"; });
+            var autres = visible.filter(function (r) { return r.item.k !== "ligne2"; });
+            var total = autres.length + (lignes.length ? 1 : 0);
+            var done = autres.filter(function (r) { return R.itemFilled(fd, r.item); }).length +
+                (lignes.length && lignes.some(function (r) { return R.itemFilled(fd, r.item); }) ? 1 : 0);
+            var presenceOk = !w.g || !w.g.presence || pres === "Oui";
+            var complete = !absent && presenceOk && total > 0 && done === total;
+            if (w.level > 0 && w.g && !w.g.presence && !total) w.node.hidden = true;
+            else if (w.level > 0 && !(R.groupHidden(fiche, w.g, vals))) w.node.hidden = false;
+            w.node.classList.toggle("is-open", pres === "Oui");
+            w.node.classList.toggle("is-complete", complete);
+            w.node.classList.toggle("is-absent", absent);
+            w.node.classList.toggle("is-todo", !complete && !absent && total > 0);
+            if (w.counter) {
+                w.counter.textContent = absent ? "absent" : (!total ? "" : (complete ? "✓ complet" : done + "/" + total));
+            }
+        });
     }
 
     function goTo(cell) {
@@ -655,14 +912,18 @@
     }
 
     function addActionFromConstat(fid, c) {
-        var fiche = R.ficheDef(fid);
+        var fiche = R.ficheDef(fid, data);
         var fd = R.ficheData(data, fid);
         var slot = null;
         fiche.items.forEach(function (it) {
             if (!slot && it.k === "action" && it.nature === "retro" && !(fd.vals[it.cell] || "").trim()) slot = it;
         });
         if (!slot) { status("Les 5 lignes d'action de rétro-commissioning sont déjà remplies.", "warn"); return; }
-        fd.vals[slot.cell] = "À traiter : " + c.label + " (constaté : " + c.valeur + ")";
+        // code de la liste TIPEE correspondant au constat, s'il existe et n'est pas déjà pris
+        var cat = fiche.catalogue || {};
+        var dejaPris = fiche.items.some(function (it) { return it.k === "action" && c.code && (fd.vals[it.cell] || "").indexOf(c.code + " ") === 0; });
+        if (c.code && cat[c.code] && !dejaPris) fd.vals[slot.cell] = c.code + " - " + cat[c.code];
+        else fd.vals[slot.cell] = "À traiter : " + c.label + " (constaté : " + c.valeur + ")";
         flushSave();
         selectTab(fid);
         goTo(slot.cell);
@@ -801,7 +1062,7 @@
         var meta = data.photos[id];
         if (!meta) return;
         lightboxPhoto = id;
-        var fiche = R.ficheDef(meta.fiche);
+        var fiche = R.ficheDef(meta.fiche, data);
         var ref = R.refsByPhoto(data)[id];
         document.getElementById("retroLightboxInfo").textContent =
             (ref ? "Réf. " + ref + " · " : "") + fiche.titre + " · " + R.labelOfCell(fiche, meta.cell);
@@ -860,7 +1121,7 @@
         var grid = h("div", "retro-photo-grid");
         order.forEach(function (p) {
             var meta = data.photos[p.id];
-            var fiche = R.ficheDef(p.fiche);
+            var fiche = R.ficheDef(p.fiche, data);
             var item = h("div", "retro-photo-item" + (p.ref > R.MAX_PHOTOS ? " is-over" : ""));
             var im = h("button", "retro-photo-img");
             im.type = "button";

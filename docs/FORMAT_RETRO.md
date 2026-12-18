@@ -47,7 +47,9 @@ Excel les recalcule. Exception volontaire : `ECS!D47` (cf. défauts du modèle c
     { "id": "clim", "feuille": "Climatisation", "titre": "Climatisation", "concernee": true,
       "avancement": { "attendus": 40, "renseignes": 31, "pourcent": 78 },
       "actions": { "retroCommissioning": ["…"], "mde": ["…"] },
-      "economie": { "gainRetro": 3000, "gainMde": 0 } }
+      "aRemplirParWiffor":   [ { "cellule": "F4", "libelle": "Consommation annuelle…", "unite": "kWh/an" } ],
+      "aRemplirParArtefact": [ { "cellule": "G36", "libelle": "Gain sur les actions…", "nature": "retro", "formule": false } ],
+      "nombreDe": { "element": "piscine", "nombre": 3, "dansLeModele": 2 } }   // fiches Piscine / Jacuzzi seulement
   ],
   "synthese": {
     "feuille": "Synthèse",
@@ -61,6 +63,9 @@ Excel les recalcule. Exception volontaire : `ECS!D47` (cf. défauts du modèle c
                  "emplacement": { "feuille": "Photos", "etiquette": "C4", "image": "C5" } } ]
   },
   "alertes": [ … ],                 // incohérences relevées par ViZion (information)
+  "plaques": [ … ],                 // plaques signalétiques des pompes de filtration + calcul (voir plus bas)
+  "extensions": [ … ],              // cellules des piscines / jacuzzis n°3 et + (voir plus bas), absent si ≤ 2
+  "blocsSupplementaires": [ … ],
   "ecritures": [ { "feuille": "Piscine", "cellule": "C59", "valeur": "1 - Installer…", "libelle": "…" } ]
 }
 ```
@@ -82,6 +87,47 @@ Excel les recalcule. Exception volontaire : `ECS!D47` (cf. défauts du modèle c
   - les 27 points prédéfinis (lignes 9–35), colonnes B, E, G, H, I, J, K, L, M, N selon la saisie.
 - **Rapport** : `A45` hôtel, `A46` date de visite, `A47` inspecteur ; cases `☑`/`☐` des fiches retenues
   (A49–A53, D49–D53, G50–G52). **Ne pas toucher aux autres cellules du Rapport** (formules).
+
+## Ce que ViZion ne remplit plus (décembre 2026)
+
+- **Consommations annuelles et ratios de consommation** (éclairage F4, piscine E4/E7/E13/E20/E26, chauffage D4/D57…,
+  clim, ECS, froid…) : à remplir via **Wiffor**. Elles ne sont ni saisies ni exportées ; chaque fiche concernée les
+  liste dans `aRemplirParWiffor` (cellule, libellé, unité).
+- **Économies estimées** (gains rétro / MDE, consommation après actions, réduction) : à calculer par l'artefact
+  Bungalow 2. Listées dans `aRemplirParArtefact` ; aucune écriture correspondante dans `ecritures`.
+- La production photovoltaïque annuelle (PV D4) reste saisie dans ViZion (ce n'est pas une consommation).
+
+## Piscines et jacuzzis en nombre variable
+
+ViZion permet N piscines / N jacuzzis (1 à 8). Le modèle Excel n'a que **2 blocs** (piscine 1 / 2, jacuzzi 1 / 2).
+- Cases « présent ? » : piscine 1 = `Oui` (E5) ; piscine 2 (E18) = `Oui` si N ≥ 2, sinon `Non` ; idem jacuzzi (E5 / E14).
+- Éléments n°1 et n°2 : écritures normales dans `ecritures`.
+- Éléments n°3 et suivants : cellules **copiées du bloc n°2** et exportées dans `extensions` :
+  `{ feuille, bloc, instance, copieDe, celluleModele, valeur, libelle, section }` — `celluleModele` est la cellule
+  du bloc n°`copieDe` (ex. `E21` = volume de la piscine 2 → volume de la piscine 3). `blocsSupplementaires` résume
+  les blocs à créer (`{ feuille, bloc, copieDe, instances: [3, 4] }`).
+- **À faire côté Excel / Bungalow 2** : insérer, sous le bloc n°2, autant de copies du bloc (lignes de description,
+  entretien, performance — piscine : 18–30, 36–38, 49–57 ; jacuzzi : 14–22, 31–36, 41–43) que d'instances, copier
+  formats et formules (références décalées), puis écrire `extensions`. Tant que ce n'est pas fait, le module
+  Bungalow 2 les signale dans son rapport (`nonPlaces`) sans les écrire.
+
+## Plaques signalétiques des pompes de filtration
+
+La saisie d'une plaque (puissance, tension, intensité, débit) donne un bloc `plaques[]` :
+`{ feuille, instance, pompe, celluleReponse, cellulePuissance, plaque{…}, calcul{ puissanceAbsorbeeW, methode, debitM3h,
+debitSource, volumeM3, bornesM3h, dimensionnement, fiable }, sourceDonnees }`.
+- Puissance absorbée = plaque absorbée, sinon U × I × cos φ (0,85 ; × √3 en triphasé), sinon puissance utile / 0,75.
+- Dimensionnement : débit de la pompe comparé à ¼–½ du volume du bassin (règle du modèle). Débit lu sur la plaque =
+  `fiable: true` ; sinon débit estimé (≈ 1,75 m³/h par 100 W absorbés) = indicatif seulement.
+- ViZion remplit automatiquement la puissance de la pompe (E10 / E23…) et, si le débit vient de la plaque, la réponse
+  « bien dimensionnée ? ». Le commentaire de la puissance rappelle la plaque et les photos de plaque (Réf.).
+- Plaques déjà relevées sur les photos d'audit (Clos de la Rivière) reprises à la première ouverture de l'hôtel.
+
+## Actions : liste TIPEE
+
+Chaque ligne d'action de rétro-commissioning se choisit dans la liste TIPEE de la fiche (`js/retro-overlay.js`,
+`actions`, repris de `rc.js` de Bungalow 2) ; texte exporté `n - CODE - libellé` (ou texte libre). Les lignes MDE
+restent libres (remplies par l'artefact à partir de l'audit).
 
 ## Photos
 
