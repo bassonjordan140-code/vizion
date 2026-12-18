@@ -1094,9 +1094,10 @@ window.RETRO_SCHEMA = {
      "id": "piscine.E50",
      "label": "Débit théorique de la pompe (entre 1/4 et 1/2 du volume de la piscine) (m3/h) :",
      "cell": "E50",
-     "formula": " \"TR4 : \" & ROUND((F21/4),0)&\" m3 / TR2 : \"& ROUND((F21/2),0)&\" m3\"",
+     "formula": " \"TR4 : \" & ROUND((E21/4),0)&\" m3 / TR2 : \"& ROUND((E21/2),0)&\" m3\"",
      "unite": "m3/h",
-     "groupe": null
+     "groupe": null,
+     "noteModele": "Le modèle calcule ce débit sur F21 (colonne Commentaires) au lieu de E21 (volume) : le résultat Excel est faux/0 ; corrigez la formule d'E50 dans le modèle."
     },
     {
      "k": "field",
@@ -4658,7 +4659,8 @@ window.RETRO_SCHEMA = {
      "section": "Entretien/Maintenance",
      "type": "nombre",
      "unite": "°C",
-     "noteModele": "Dans le modèle, D46 contient une formule (D41-D45) à la place de la saisie : ViZion l'écrase par la valeur relevée."
+     "noteModele": "Dans le modèle, D46 contient une formule (D41-D45) à la place de la saisie : ViZion l'écrase par la valeur relevée.",
+     "ecraseFormule": true
     },
     {
      "k": "calc",

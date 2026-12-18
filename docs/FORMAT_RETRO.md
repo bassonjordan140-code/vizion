@@ -26,6 +26,7 @@ Bungalow 2 n'a pas à connaître la logique des fiches : il écrit chaque
 | `cellule`    | adresse A1 (toujours une cellule **de saisie** : jamais une formule, jamais une cellule fusionnée subordonnée) |
 | `valeur`     | nombre, texte (`"Oui"`, `"Non"`, `"Bon"`…) ou symbole `☑`/`☐` (cases du Rapport) |
 | `libelle`, `section`, `colonne`, `source` | informatifs (traçabilité, diagnostic) |
+| `ecraseFormule` | la cellule du modèle contient une formule (défaut du modèle, ex. `ECS!D46`) : l'écraser par la valeur |
 | `nouvelleLigne` | (Synthèse) la ligne est au-delà des 6 lignes libres : copier la mise en forme de la ligne précédente du tableau |
 
 Les formules du modèle (consommation après actions, réductions, ratios…) ne sont **jamais écrites** :
@@ -103,6 +104,8 @@ Excel les recalcule. Exception volontaire : `ECS!D47` (cf. défauts du modèle c
 1. **ECS!D46/D47** : `D46` (« Température retour ») contient `=(D41-D45)` et « Ecart » `D47` n'a pas de formule →
    ViZion traite `D46` comme une saisie et écrit le calcul dans `D47`.
 2. **Rapport!G165** (gain MDE chauffage) pointe `Chauffage!E77` (gain rétro) au lieu de `E78`.
+2b. **Piscine!E50** (débit théorique de la pompe, Piscine 2) lit `F21` (colonne Commentaires) au lieu de `E21` (volume) :
+    dès qu'un commentaire est saisi en F21 le résultat devient `#VALEUR!` (et `Rapport!F353` avec lui).
 3. **Photovoltaique C5 / C6** : même libellé « Age de l'installation (ans) ».
 4. Validations Oui/Non erronées sur des cellules numériques : Piscine `E13`, ECS `D74`, `D75`, `D95`, `D96`.
 5. **Climatisation** colonne F : valeurs parasites « oui »/« non ».
@@ -116,3 +119,18 @@ node scripts/test-retro.js
 ```
 
 Les écritures de test ne sortent jamais du schéma extrait du classeur (contrôlé par `test-retro.js`).
+
+## Remplissage côté Bungalow 2 (module `bungalow2/rc-vizion.js`)
+
+Module à ajouter à l'artefact (dépend de `rc.js` et JSZip) : `RCV.analyser(JSZip, classeur, json)` puis
+`RCV.appliquer(JSZip, classeur, json, photos)` où `photos` = `{ "photos/Ref01_….jpg": Uint8Array }` lu dans le zip.
+
+- écrit les `ecritures` avec le moteur de `rc.js` (XML des feuilles, macros/formules intactes) ;
+- **Synthèse** : crée les lignes au-delà de 41 en copiant la mise en forme de la dernière ligne du tableau ;
+- **Rapport** : écrit dans une seconde passe (`RC.ecrire` recopie l'onglet Rapport depuis son XML d'origine, une écriture directe y serait perdue) ;
+- **Photos** : image posée sur la cellule `emplacement.image`, redimensionnée pour tenir dans la cellule, étiquette devenue `Réf. : N - Fiche` ;
+  les photos `horsModele` ne sont pas placées ;
+- rapport de passage : écritures faites, cellules refusées (`rates`), feuilles inconnues, cellules en formule, cellules déjà saisies écrasées.
+
+Test hors ligne : `node bungalow2/test-import.js <rc.js> <Outil_RC.xlsm> <retro.json> <dossier photos> <sortie.xlsm>`
+(vérifié le 18/12/2026 avec Excel : 968 écritures, 0 refusée, 40 photos placées, 48 actions en Synthèse lignes 36 à 83, 0 erreur de formule hors défaut E50 du modèle).

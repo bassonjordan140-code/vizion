@@ -354,12 +354,20 @@ def apply_model_fixes(fiche):
                             "comment": "E46", "groupe": it.get("groupe"), "groupe2": None,
                             "section": "Entretien/Maintenance", "type": "nombre", "unite": "°C",
                             "noteModele": "Dans le modèle, D46 contient une formule (D41-D45) à la place de la saisie : "
-                                          "ViZion l'écrase par la valeur relevée."}
+                                          "ViZion l'écrase par la valeur relevée.",
+                            "ecraseFormule": True}
             if it.get("cell") == "D47" and it["k"] == "field":
                 items[i] = {"k": "calc", "id": "ecs.D47", "label": "Ecart (°C) :", "cell": "D47",
                             "formula": "(D41-D46)", "unite": "°C", "groupe": it.get("groupe"),
                             "ecrire": True,
                             "noteModele": "Calculé par ViZion (D41-D46) : la cellule D47 du modèle n'a pas de formule."}
+    if fiche["id"] == "piscine":
+        # Piscine 2 : la formule du débit théorique lit F21 (colonne Commentaires) au lieu de E21 (volume).
+        for it in items:
+            if it.get("cell") == "E50" and it["k"] == "calc" and "F21" in (it.get("formula") or ""):
+                it["formula"] = it["formula"].replace("F21", "E21")
+                it["noteModele"] = ("Le modèle calcule ce débit sur F21 (colonne Commentaires) au lieu de E21 (volume) : "
+                                    "le résultat Excel est faux/0 ; corrigez la formule d'E50 dans le modèle.")
     if fiche["id"] == "pv":
         for it in items:
             if it.get("cell") == "D6":

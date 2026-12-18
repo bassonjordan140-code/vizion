@@ -715,6 +715,7 @@ window.RetroManager = (function () {
 
                 var meta = { libelle: shortLabel(it.label), section: section };
                 if (it.noteModele) meta.note = it.noteModele;
+                if (it.ecraseFormule) meta.ecraseFormule = true;   // la cellule du modèle contient une formule à remplacer
                 if (it.cells) {
                     it.cells.forEach(function (c) {
                         if (isFilled(vals[c])) write(fiche.feuille, c, vals[c], meta);
