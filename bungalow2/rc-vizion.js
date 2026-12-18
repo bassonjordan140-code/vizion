@@ -12,6 +12,8 @@ const pl=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replac
 const enc=s=>String(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const nCol=s=>[...s].reduce((a,k)=>a*26+k.charCodeAt(0)-64,0);
 const EMU=9525;
+/* textes d'attente du modèle vierge (numéro d'action « 1 - », XXXXXX, NOM DE L'HOTEL, cases ☐/☑) : ce n'est pas une saisie remplacée */
+const ATTENTE=/^\s*\d+\s*-?\s*$|X{2,}|NOM DE L'HOTEL\s*$|^\s*[\u2610\u2611]\s*$/i;
 
 function reconnu(j){return !!(j&&j.meta&&j.meta.format===FORMAT&&Array.isArray(j.ecritures))}
 
@@ -87,7 +89,7 @@ function preparer(W,json){
  for(const e of json.ecritures){const f=cle(e.feuille);if(!f){inconnues.add(e.feuille);continue}
   const c=W.F[f].c[e.cellule],force=!!e.ecraseFormule;
   if(c?.f&&!c.fixe&&!force){surFormule.push(`${f}!${e.cellule}`);continue}
-  if(c&&c.v!==''&&!c.f&&!/^\d+\s*-?\s*$/.test(c.v)&&String(c.v).trim()!==String(e.valeur).trim())ecrases.push({f,ref:e.cellule,avant:c.v,apres:e.valeur});
+  if(c&&c.v!==''&&!c.f&&!ATTENTE.test(c.v)&&String(c.v).trim()!==String(e.valeur).trim())ecrases.push({f,ref:e.cellule,avant:c.v,apres:e.valeur});
   ch.push({f,ref:e.cellule,v:e.valeur,t:force?'gain':'vizion'})}
  return{ch,inconnues:[...inconnues],surFormule,ecrases,maxSyn}}
 
