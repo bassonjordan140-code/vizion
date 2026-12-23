@@ -47,6 +47,26 @@
 
         <div class="module-detail-card">
 
+            <h2 class="section-title">Importer un audit</h2>
+
+            <p class="section-hint">
+                Reprenez ici un audit fait sur ordinateur (fichier <b>.zip</b> ou
+                <b>audit.json</b>). Il remplace l'audit de <b>cet hôtel seulement</b> :
+                les autres hôtels, les plans d'évacuation et le rétrocommissioning
+                ne sont pas touchés.
+            </p>
+
+            <label class="secondary-button" for="importAuditInput" style="display:inline-block; cursor:pointer;">
+                📥 Importer un audit
+            </label>
+            <input type="file" id="importAuditInput" accept=".zip,.json,application/zip,application/json" class="hidden">
+
+            <p id="auditImportStatus" class="export-status"></p>
+
+        </div>
+
+        <div class="module-detail-card">
+
             <h2 class="section-title">Restaurer une sauvegarde</h2>
 
             <p class="section-hint">
@@ -75,6 +95,7 @@
     <script src="../js/hotels-data.js"></script>
     <script src="../js/backup-manager.js"></script>
     <script src="../js/report-export.js"></script>
+    <script src="../js/audit-import.js"></script>
     <script src="../js/select-hotel.js"></script>
 
     <script>

@@ -156,6 +156,41 @@ window.HotelManager = (function () {
         return chain;
     }
 
+    // Remplace l'audit d'UN hôtel par des données reçues de l'extérieur (import d'un
+    // audit fait sur PC) : siteInfo, liste des bâtiments et un instantané par bâtiment
+    // (buildingSnapshots = { buildingId: snapshot }). Les autres hôtels, les plans
+    // d'évacuation et le rétrocommissioning de cet hôtel ne sont pas touchés. Si
+    // l'hôtel était l'hôtel actif, il est quitté sans être ré-enregistré (ses clés
+    // actives auraient écrasé l'import) : il se rouvre depuis la liste des audits.
+    // Les photos sont à écrire ensuite (PhotoManager.putArchivedPhoto, par bâtiment).
+    function replaceHotelAudit(hotelIndex, siteInfo, buildings, buildingSnapshots) {
+        hotelIndex = String(hotelIndex);
+        var isCurrent = getCurrentHotelIndex() === hotelIndex;
+        var chain = Promise.resolve();
+
+        getBuildingsFor(hotelIndex).forEach(function (b) {
+            localStorage.removeItem("buildingData_" + b.id);
+            chain = chain.then(function () { return PhotoManager.deleteArchivedPhotosForBuilding(b.id); });
+        });
+
+        if (isCurrent) {
+            localStorage.removeItem(CURRENT_HOTEL_KEY);
+            localStorage.removeItem(SITE_INFO_KEY);
+            localStorage.removeItem(BUILDINGS_KEY);
+            localStorage.removeItem(CURRENT_BUILDING_KEY);
+            clearActiveFlatKeys();
+            chain = chain.then(function () { return PhotoManager.clearPhotos(); });
+        }
+
+        return chain.then(function () {
+            buildings.forEach(function (b) {
+                localStorage.setItem("buildingData_" + b.id, JSON.stringify(buildingSnapshots[b.id] || {}));
+            });
+            localStorage.setItem(hotelSnapshotKey(hotelIndex), JSON.stringify({ siteInfo: siteInfo, buildings: buildings }));
+            markStarted(hotelIndex);
+        });
+    }
+
     return {
         listStartedHotelIndexes: listStartedHotelIndexes,
         getCurrentHotelIndex: getCurrentHotelIndex,
@@ -163,7 +198,8 @@ window.HotelManager = (function () {
         getBuildingsFor: getBuildingsFor,
         saveCurrentHotelSnapshot: saveCurrentHotelSnapshot,
         switchToHotel: switchToHotel,
-        deleteHotel: deleteHotel
+        deleteHotel: deleteHotel,
+        replaceHotelAudit: replaceHotelAudit
     };
 
 })();

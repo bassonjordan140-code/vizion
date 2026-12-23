@@ -107,3 +107,43 @@ importBackupInput.addEventListener("change", function () {
             importBackupInput.value = "";
         });
 });
+
+
+/* =========================
+   IMPORT D'UN AUDIT FAIT SUR PC (audit.json format 2, avec ou sans photos)
+   Remplace l'audit d'un seul hôtel, après confirmation. Voir js/audit-import.js.
+========================= */
+
+var importAuditInput = document.getElementById("importAuditInput");
+var auditImportStatus = document.getElementById("auditImportStatus");
+
+importAuditInput.addEventListener("change", function () {
+    var file = importAuditInput.files[0];
+    if (!file) return;
+
+    auditImportStatus.textContent = "Lecture du fichier…";
+    AuditImport.readFile(file).then(function (res) {
+        var plan = res.plan;
+        var resume = '"' + plan.hotelNom + '" : ' + plan.buildings.length + " bâtiment" + (plan.buildings.length > 1 ? "s" : "") +
+            ", " + plan.photos.length + " photo" + (plan.photos.length > 1 ? "s" : "") + ".";
+        var message = plan.existant
+            ? "Importer cet audit va REMPLACER l'audit de l'hôtel " + resume + "\nLes autres hôtels ne sont pas touchés. Cette action est irréversible. Continuer ?"
+            : "Importer l'audit de l'hôtel " + resume + " Continuer ?";
+        if (plan.avertissements.length) message += "\n\n" + plan.avertissements.join("\n");
+        if (!confirm(message)) {
+            auditImportStatus.textContent = "Import annulé.";
+            return null;
+        }
+        auditImportStatus.textContent = "Import en cours…";
+        return AuditImport.applyPlan(plan, res.zip, function (msg) { auditImportStatus.textContent = msg; })
+            .then(function (done) {
+                auditImportStatus.textContent = "Audit de « " + plan.hotelNom + " » importé (" + done.photos + " photo(s)).";
+                renderHotels();
+            });
+    }).catch(function (err) {
+        console.error(err);
+        auditImportStatus.textContent = "Échec de l'import : " + err.message;
+    }).then(function () {
+        importAuditInput.value = "";
+    });
+});

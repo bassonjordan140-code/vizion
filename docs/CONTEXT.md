@@ -223,6 +223,7 @@ Ne touche pas au logo, ni au CSS du logo, ni au fond du container
 4. **Validation des champs** — actuellement pas de validation (on peut sauvegarder une fiche vide). À voir si on veut bloquer la sauvegarde sans nom/type.
 
 5. **Rétrocommissioning** — fait (décembre 2026) : `pages/retro.html` + `js/retro.js` (interface), `js/retro-manager.js` (données, calculs, contrôles, export), `js/retro-schema.js` (généré depuis le classeur Outil_RC par `scripts/build-retro-schema.py`), `js/retro-overlay.js` (règles écrites à la main par-dessus le schéma : questions dépendantes, éléments Wiffor/artefact retirés de l'écran, puissances types d'éclairage, listes, nombre de piscines/jacuzzis, plaques de pompes, liste d'actions TIPEE), test `node scripts/test-retro.js`. Contrat d'export pour Bungalow 2 : `docs/FORMAT_RETRO.md`. Pas encore dans la version Play Store (consigne : ne pas intégrer pour l'instant).
+6. **Import d'un audit fait sur PC** — fait (décembre 2026) : bouton « Importer un audit » sur `pages/select-hotel.html` (`js/audit-import.js`, `HotelManager.replaceHotelAudit`). Lit un zip (`audit.json` format 2 + `photos/<dossier bâtiment>/NNN_<clé>.jpg`) ou un `audit.json` seul, remplace l'audit d'UN hôtel (après confirmation) sans toucher aux autres hôtels, aux plans ni au rétro ; photos rangées dans `photos_archive` avec miniatures. Photos rattachées par le manifeste `photos:[{fichier,batimentId,cle}]` de l'`audit.json` (sinon par nom de fiche, jamais deviné si ambigu). Test : `node scripts/test-audit-import.js [zip…]`.
 
 ---
 

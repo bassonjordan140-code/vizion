@@ -217,7 +217,7 @@ window.PhotoManager = (function () {
     // n'est jamais échangée avec le store actif et suit donc l'hôtel, pas le
     // bâtiment ouvert. Sauvegardes et restaurations la couvrent déjà (store
     // photos_archive).
-    function putArchivedPhoto(bucketId, key, blob) {
+    function putArchivedPhoto(bucketId, key, blob, thumbnail) {
         return openDB().then(function (db) {
             return new Promise(function (resolve, reject) {
                 var tx = db.transaction(ARCHIVE_STORE_NAME, "readwrite");
@@ -226,7 +226,7 @@ window.PhotoManager = (function () {
                     buildingId: bucketId,
                     key: key,
                     blob: blob,
-                    thumbnail: null,
+                    thumbnail: thumbnail || null,
                     timestamp: Date.now()
                 });
                 tx.oncomplete = function () { resolve(); };
@@ -611,6 +611,7 @@ window.PhotoManager = (function () {
         importAllPhotoRecords: importAllPhotoRecords,
         putPhotoRecords: putPhotoRecords,
         putArchivedPhoto: putArchivedPhoto,
+        generateThumbnail: generateThumbnail,
         getArchivedPhoto: getArchivedPhoto,
         deleteArchivedPhoto: deleteArchivedPhoto,
         resizeImage: resizeImage
