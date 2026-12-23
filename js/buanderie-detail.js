@@ -233,6 +233,10 @@ updatePlaqueSechLingeToggle();
    CALANDRE / REPASSEUSE
 ========================= */
 
+// La fiche enregistre les réponses en "oui" / "non" (texte). Relues telles quelles,
+// "non" est une chaîne non vide donc VRAIE : on la convertit en vrai booléen.
+function isOui(value) { return value === true || value === "oui"; }
+
 var calandreToggle = document.getElementById("calandreToggle");
 var calandreContent = document.getElementById("calandreContent");
 var calandrePuissance = document.getElementById("calandrePuissance");
@@ -241,6 +245,7 @@ var calandre =
     savedData && savedData.calandre
         ? JSON.parse(JSON.stringify(savedData.calandre))
         : { presente: false, puissance: 0 };
+calandre.presente = isOui(calandre.presente);
 
 function updateCalandreToggle() {
     updateToggleUI(calandreToggle, calandre.presente);

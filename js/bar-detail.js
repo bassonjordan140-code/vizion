@@ -173,6 +173,10 @@ updateBrasseurToggle();
    ÉQUIPEMENTS FRIGORIFIQUES
 ========================= */
 
+// La fiche enregistre les réponses en "oui" / "non" (texte). Relues telles quelles,
+// "non" est une chaîne non vide donc VRAIE : on la convertit en vrai booléen.
+function isOui(value) { return value === true || value === "oui"; }
+
 /* --- Vitrines réfrigérées --- */
 
 var vitrineToggle = document.getElementById("vitrineToggle");
@@ -183,6 +187,7 @@ var vitrines =
     savedData && savedData.vitrinesRefrigerees
         ? JSON.parse(JSON.stringify(savedData.vitrinesRefrigerees))
         : { presente: false, nombre: 0 };
+vitrines.presente = isOui(vitrines.presente);
 
 function updateVitrineToggle() {
     updateToggleUI(vitrineToggle, vitrines.presente);
@@ -215,6 +220,7 @@ var tireuse =
     savedData && savedData.tireuse
         ? JSON.parse(JSON.stringify(savedData.tireuse))
         : { presente: false };
+tireuse.presente = isOui(tireuse.presente);
 
 function updateTireuseToggle() {
     updateToggleUI(tireuseToggle, tireuse.presente);
@@ -239,6 +245,7 @@ var machineGlacons =
     savedData && savedData.machineGlacons
         ? JSON.parse(JSON.stringify(savedData.machineGlacons))
         : { presente: false, nombre: 0 };
+machineGlacons.presente = isOui(machineGlacons.presente);
 
 function updateGlaconsToggle() {
     updateToggleUI(glaconsToggle, machineGlacons.presente);
@@ -272,6 +279,7 @@ var caveVin =
     savedData && savedData.caveVin
         ? JSON.parse(JSON.stringify(savedData.caveVin))
         : { presente: false, nombre: 0 };
+caveVin.presente = isOui(caveVin.presente);
 
 function updateCaveToggle() {
     updateToggleUI(caveToggle, caveVin.presente);
@@ -307,6 +315,7 @@ var machineCafe =
     savedData && savedData.machineCafe
         ? JSON.parse(JSON.stringify(savedData.machineCafe))
         : { presente: false, nombre: 0 };
+machineCafe.presente = isOui(machineCafe.presente);
 
 function updateCafeToggle() {
     updateToggleUI(cafeToggle, machineCafe.presente);
@@ -549,6 +558,8 @@ var ecrans =
     savedData && savedData.ecrans
         ? JSON.parse(JSON.stringify(savedData.ecrans))
         : { present: false, nombre: 0, permanents: false };
+ecrans.present = isOui(ecrans.present);
+ecrans.permanents = isOui(ecrans.permanents);
 
 function updateEcransToggle() {
     updateToggleUI(ecransToggle, ecrans.present);

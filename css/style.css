@@ -22,7 +22,7 @@
 }
 
 .container::before {
-    content: "v2026.10.29-46";
+    content: "v2026.10.29-47";
     position: absolute;
     top: 14px;
     right: 14px;
