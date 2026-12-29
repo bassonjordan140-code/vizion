@@ -106,6 +106,18 @@ window.RETRO_OVERLAY = {
         ]
     },
 
+    /* Débit de catalogue des pompes, pour les plaques qui n'indiquent pas le débit (cas courant).
+       Débit annoncé à 10 m de hauteur (10 mCE), relevé chez des revendeurs (easypiscine, piscinemateriel,
+       lespacepiscine), pas sur la fiche du constructeur : le verdict reste donc indicatif.
+       Pour ajouter une pompe : une ligne { marque, modele, q }. */
+    pompesCatalogue: [
+        { marque: "AstralPool", modele: "Victoria Plus 0,75 cv", q: 11 },
+        { marque: "AstralPool", modele: "Victoria Plus 1 cv", q: 16 },
+        { marque: "AstralPool", modele: "Victoria Plus 1,5 cv", q: 21.5 },
+        { marque: "AstralPool", modele: "Victoria Plus 2 cv", q: 26 },
+        { marque: "AstralPool", modele: "Victoria Plus 3 cv", q: 34 }
+    ],
+
     // Plaques déjà lues sur les photos de l'audit (écrites automatiquement dans l'app,
     // à la première ouverture du RC de l'hôtel). Clé = nom de l'hôtel dans hotels-data.js.
     plaquesConnues: {
@@ -114,11 +126,16 @@ window.RETRO_OVERLAY = {
             piscine: {
                 pompes: [
                     // Speck Pumps AquaDrive, 230 V 50 Hz monophasé, sortie 450 W, 3,10 A, IP44, S1
-                    { cell: "x:E42", p: 450, pt: "utile", u: 230, i: 3.1, ph: "mono" }
+                    { cell: "x:E42", m: "Speck Pumps", mod: "AquaDrive", p: 450, pt: "utile", u: 230, i: 3.1, ph: "mono" }
                 ],
                 // Pompe à chaleur Hayward ECPI15MA : puissance absorbée 1,48 kW, 6,4 A, R32
                 chauffage: { E12: "Oui", E14: "Pompe à chaleur", E16: 1480 }
             }
+        },
+        // Seule l'étiquette de la marque se lit sur la photo : puissance, tension et intensité restent à relever.
+        "Alamanda": {
+            source: "audit : photo 059_piscine_1_pompe_0",
+            piscine: { pompes: [{ cell: "x:E42", m: "AstralPool", mod: "Victoria Plus" }] }
         }
     },
 

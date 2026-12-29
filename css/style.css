@@ -22,7 +22,7 @@
 }
 
 .container::before {
-    content: "v2026.10.29-47";
+    content: "v2026.12.29-48";
     position: absolute;
     top: 14px;
     right: 14px;
@@ -3994,6 +3994,11 @@ select.retro-input option {
 @media (max-width: 560px) {
     .retro-pompe-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    /* marque et modèle : toute la largeur, sinon le nom est coupé */
+    .retro-pompe-texte {
+        grid-column: 1 / -1;
     }
 }
 

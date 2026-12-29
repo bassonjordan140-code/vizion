@@ -298,6 +298,37 @@ console.log("Plaques signalétiques des pompes");
     check("photo de plaque : nom de fichier explicite, cellule non exposée", ex2.photos.liste[0].fichier === "photos/Ref01_Piscine_Piscine-1-Plaque-signaletique-pompe-1.jpg" && ex2.photos.liste[0].cellule === null && ex2.photos.liste[0].plaque === true, ex2.photos.liste[0]);
 }
 
+console.log("Catalogue des pompes");
+{
+    const d = R.load("90");
+    const fd = R.ficheData(d, "piscine");
+    const f = R.ficheDef("piscine", d);
+    const p1 = f.byCell["x:E42"];
+    check("modèle reconnu malgré casse, accents et « 1.5 »", (R.pompeCatalogue("ASTRAL POOL", "victoria plus 1.5 CV") || {}).q === 21.5);
+    check("modèle sans la puissance : aucun débit deviné", R.pompeCatalogue("AstralPool", "Victoria Plus") === null);
+    check("0,75 cv et 1,75 cv ne sont pas confondus", R.pompeCatalogue("AstralPool", "Victoria Plus 1,75 cv") === null);
+    fd.vals.E8 = 60;
+    fd.vals["x:E42.m"] = "AstralPool"; fd.vals["x:E42.mod"] = "Victoria Plus 1,5 cv";
+    let pc = R.pompeCalc(f, fd.vals, p1);
+    check("catalogue : 21,5 m3/h, adaptée à 60 m3, indicatif", pc.q === 21.5 && pc.qSource === "catalogue" && pc.verdict === "ok" && !pc.certain, pc);
+    check("marque seule : la plaque reste à relever", R.analyze(d, "piscine").manques.some((m) => m.cell === "x:E42"));
+    fd.vals["x:E42.u"] = 230; fd.vals["x:E42.i"] = 6.3;
+    R.autoFill(d, "piscine");
+    check("débit de catalogue : « bien dimensionnée » non rempli", fd.vals.E42 === undefined, fd.vals.E42);
+    check("plaque relevée : plus rien à signaler", !R.analyze(d, "piscine").manques.some((m) => m.cell === "x:E42"));
+    d.coches.piscine = true;
+    const ex = R.buildExport("90", d).json;
+    check("export : marque, modèle et source du débit", ex.plaques[0].plaque.marque === "AstralPool" && ex.plaques[0].plaque.modele === "Victoria Plus 1,5 cv" && ex.plaques[0].calcul.debitSource === "catalogue" && ex.plaques[0].calcul.fiable === false, ex.plaques[0]);
+    const c = ex.ecritures.find((x) => x.feuille === "Piscine" && x.cellule === "F10");
+    check("commentaire : marque, modèle, débit de catalogue", c && /AstralPool Victoria Plus 1,5 cv, 230 V, 6,3 A, 21,5 m3\/h \(catalogue\)/.test(c.valeur), c);
+    fd.vals["x:E42.q"] = 18;
+    pc = R.pompeCalc(f, fd.vals, p1);
+    check("le débit de la plaque passe avant le catalogue", pc.q === 18 && pc.certain, pc);
+    const ia = ctx.HOTELS.findIndex((h) => h.nom === "Alamanda");
+    const da = R.load("89");
+    check("Alamanda : marque reprise, aucune valeur inventée", R.seedKnown(String(ia), da) === true && R.ficheData(da, "piscine").vals["x:E42.m"] === "AstralPool" && R.ficheData(da, "piscine").vals["x:E42.i"] === undefined && R.ficheData(da, "piscine").vals.E10 === undefined, R.ficheData(da, "piscine").vals);
+}
+
 console.log("Plaques relevées sur les photos de l'audit");
 {
     const idx = ctx.HOTELS.findIndex((h) => h.nom === "Clos de la Rivière");

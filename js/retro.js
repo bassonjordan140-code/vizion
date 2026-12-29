@@ -696,6 +696,25 @@
             cell.appendChild(wrap);
             grid.appendChild(cell);
         }
+        // Texte libre avec suggestions : une pompe absente du catalogue se saisit quand même
+        function textField(suffix, label, suggestions) {
+            var cell = h("label", "retro-pompe-cell retro-pompe-texte");
+            cell.appendChild(h("span", "", esc(label)));
+            var inp = h("input", "retro-input");
+            inp.type = "text"; inp.autocomplete = "off";
+            inp.value = fd.vals[key + suffix] || "";
+            var list = h("datalist");
+            list.id = "pompe" + suffix.replace(".", "-") + "-" + key.replace(/[^A-Za-z0-9]/g, "");
+            suggestions.forEach(function (s) { var o = h("option"); o.value = s; list.appendChild(o); });
+            inp.setAttribute("list", list.id);
+            inp.addEventListener("input", function () {
+                setVal(fd, key + suffix, inp.value.trim() || undefined);
+                onPompeChange(fid);
+            });
+            cell.appendChild(inp);
+            cell.appendChild(list);
+            grid.appendChild(cell);
+        }
         function choiceField(suffix, label, options) {
             var cell = h("div", "retro-pompe-cell");
             cell.appendChild(h("span", "", esc(label)));
@@ -717,6 +736,9 @@
             cell.appendChild(wrap);
             grid.appendChild(cell);
         }
+        var catalogue = (window.RETRO_OVERLAY && window.RETRO_OVERLAY.pompesCatalogue) || [];
+        textField(".m", "Marque", catalogue.map(function (c) { return c.marque; }).filter(function (m, i, a) { return a.indexOf(m) === i; }));
+        textField(".mod", "Modèle", catalogue.map(function (c) { return c.modele; }));
         numField(".p", "Puissance de la plaque", "W");
         choiceField(".pt", "Cette puissance est…", [["utile", "utile"], ["absorbee", "absorbée"]]);
         numField(".u", "Tension", "V");
@@ -855,13 +877,13 @@
         var src = vals[it.cell + ".src"];
         var html = "";
         if (!pc.saisi) {
-            html = '<span class="retro-pompe-todo">📷 Pas de plaque pour cette pompe : prenez-la en photo et relevez la puissance, la tension, l\'intensité (et le débit s\'il est indiqué). ' +
+            html = '<span class="retro-pompe-todo">📷 Pas de plaque pour cette pompe : prenez-la en photo et relevez la marque, le modèle, la puissance, la tension, l\'intensité (et le débit s\'il est indiqué). ' +
                 'L\'application en déduit la puissance de la pompe et son dimensionnement.</span>';
         } else {
-            html += '<div>Puissance absorbée ≈ <b>' + fmt(pc.pAbs) + ' W</b> <small>(' + esc(pc.methode) + ')</small></div>';
+            if (pc.pAbs) html += '<div>Puissance absorbée ≈ <b>' + fmt(pc.pAbs) + ' W</b> <small>(' + esc(pc.methode) + ')</small></div>';
             if (pc.q) {
-                html += '<div>Débit ' + (pc.certain ? 'de la plaque' : 'estimé (indicatif)') + ' : <b>' + fmt(pc.q) + ' m³/h</b>' +
-                    (pc.certain ? "" : ' <small>(1,75 m³/h par 100 W absorbés : à confirmer avec la fiche technique du modèle)</small>') + '</div>';
+                html += '<div>Débit ' + (pc.certain ? 'de la plaque' : (pc.qSource === "catalogue" ? 'de catalogue (indicatif)' : 'estimé (indicatif)')) + ' : <b>' + fmt(pc.q) + ' m³/h</b>' +
+                    (pc.certain ? "" : pc.qSource === "catalogue" ? ' <small>(annoncé à 10 m de hauteur : le débit réel dépend de l\'installation)</small>' : ' <small>(1,75 m³/h par 100 W absorbés : à confirmer avec la fiche technique du modèle)</small>') + '</div>';
             }
             if (pc.verdict) {
                 var txt = pc.verdict === "ok" ? "adaptée" : (pc.verdict === "sous" ? "sous-dimensionnée" : "surdimensionnée");
@@ -870,6 +892,7 @@
             } else if (!(pc.vol > 0)) {
                 html += '<div class="retro-pompe-todo">Renseignez le volume du bassin pour juger le dimensionnement.</div>';
             }
+            if (!pc.releve) html += '<div class="retro-pompe-todo">Relevez aussi la puissance, la tension et l\'intensité de la plaque.</div>';
             if (src) html += '<small class="retro-note">Valeurs relevées sur la photo de l\'audit (' + esc(src) + ').</small>';
         }
         p.out.innerHTML = html;

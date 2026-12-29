@@ -592,10 +592,11 @@ window.RetroManager = (function () {
        Saisies (clés « x:E42.p » etc. dans les valeurs de la fiche) :
          .p puissance de la plaque (W) · .pt « utile » (sortie moteur) ou « absorbee » · .u tension (V)
          .i intensité (A) · .ph « mono » ou « tri » · .q débit nominal (m3/h) si la plaque l'indique
+         .m marque · .mod modèle
        Calcul :
          puissance absorbée = P absorbée de la plaque, sinon U × I × cos φ (0,85 ; × √3 en triphasé),
                               sinon puissance utile ÷ 0,75
-         débit = débit de la plaque ; sans lui, ordre de grandeur 1,75 m3/h par 100 W absorbés
+         débit = débit de la plaque ; sans lui, débit de catalogue du modèle ; sans lui, ordre de grandeur 1,75 m3/h par 100 W absorbés
          dimensionnement (règle du modèle Excel) : débit entre 1/4 et 1/2 du volume du bassin (m3/h)
     ========================= */
 
@@ -604,12 +605,26 @@ window.RetroManager = (function () {
         return isNaN(n) ? 0 : n;
     }
 
+    // Compare marque et modèle sans tenir compte des accents, espaces, majuscules, ni de « 1.5 » / « 1,5 »
+    function pompeKey(s) {
+        return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/,/g, ".").replace(/[^a-z0-9.]/g, "");
+    }
+
+    function pompeCatalogue(marque, modele) {
+        var m = pompeKey(marque), mod = pompeKey(modele);
+        if (!m || !mod) return null;
+        return (OV.pompesCatalogue || []).filter(function (c) {
+            return pompeKey(c.marque) === m && pompeKey(c.modele) === mod;
+        })[0] || null;
+    }
+
     function pompeCalc(fiche, vals, it) {
         var k = it.cell;
         var p = num(vals[k + ".p"]), u = num(vals[k + ".u"]), i = num(vals[k + ".i"]), q = num(vals[k + ".q"]);
         var tri = vals[k + ".ph"] === "tri";
         var absorbee = vals[k + ".pt"] === "absorbee";
-        var res = { saisi: !!(p || (u && i) || q), pAbs: 0, methode: "", q: 0, qSource: "", vol: 0, min: 0, max: 0, verdict: null, certain: false, alertes: [], ecartPuissance: false };
+        var cat = pompeCatalogue(vals[k + ".m"], vals[k + ".mod"]);
+        var res = { saisi: !!(p || (u && i) || q || isFilled(vals[k + ".m"]) || isFilled(vals[k + ".mod"])), releve: !!(p || (u && i) || q), pAbs: 0, methode: "", q: 0, qSource: "", vol: 0, min: 0, max: 0, verdict: null, certain: false, alertes: [], ecartPuissance: false };
         if (!res.saisi) return res;
 
         if (p && absorbee) { res.pAbs = p; res.methode = "puissance absorbée lue sur la plaque"; }
@@ -618,6 +633,7 @@ window.RetroManager = (function () {
         res.pAbs = Math.round(res.pAbs);
 
         if (q > 0) { res.q = q; res.qSource = "plaque"; }
+        else if (cat) { res.q = cat.q; res.qSource = "catalogue"; }
         else if (res.pAbs > 0) { res.q = Math.round(res.pAbs * Q_PAR_W * 10) / 10; res.qSource = "estimation"; }
         res.certain = res.qSource === "plaque";
 
@@ -630,7 +646,7 @@ window.RetroManager = (function () {
                 var f1 = function (x) { return String(x).replace(".", ","); };
                 res.alertes.push({
                     niv: res.certain ? "attention" : "info",
-                    msg: (res.certain ? "Débit de la plaque " : "Débit estimé (indicatif) ") + f1(res.q) + " m³/h : " +
+                    msg: (res.certain ? "Débit de la plaque " : (res.qSource === "catalogue" ? "Débit de catalogue (indicatif) " : "Débit estimé (indicatif) ")) + f1(res.q) + " m³/h : " +
                         (res.verdict === "sous" ? "sous-dimensionnée" : "surdimensionnée") +
                         " (le modèle attend entre " + f1(res.min) + " et " + f1(res.max) + " m³/h, soit 1/4 à 1/2 du volume de " + f1(res.vol) + " m³)."
                 });
@@ -685,8 +701,9 @@ window.RetroManager = (function () {
             fd.auto = fd.auto || {};
             (k.pompes || []).forEach(function (p) {
                 if (isFilled(fd.vals[p.cell + ".p"]) || isFilled(fd.vals[p.cell + ".i"])) return;
-                fd.vals[p.cell + ".p"] = p.p; fd.vals[p.cell + ".pt"] = p.pt;
-                fd.vals[p.cell + ".u"] = p.u; fd.vals[p.cell + ".i"] = p.i; fd.vals[p.cell + ".ph"] = p.ph;
+                ["m", "mod", "p", "pt", "u", "i", "ph"].forEach(function (s) {
+                    if (p[s] !== undefined && !isFilled(fd.vals[p.cell + "." + s])) fd.vals[p.cell + "." + s] = p[s];
+                });
                 fd.vals[p.cell + ".src"] = known.source;
                 any = true;
             });
@@ -745,8 +762,8 @@ window.RetroManager = (function () {
                 if (itemHidden(fiche, it, vals)) return;
                 var pc = pompeCalc(fiche, vals, it);
                 res.total++;
-                if (pc.saisi) res.done++;
-                else manque(it.cell, "Plaque de la pompe " + it.pump + " (photo, puissance, tension, intensité)", it.groupe);
+                if (pc.releve) res.done++;
+                else manque(it.cell, "Plaque de la pompe " + it.pump + " (photo, marque, modèle, puissance, tension, intensité)", it.groupe);
                 pc.alertes.forEach(function (a) { res.alertes.push({ niv: a.niv, cell: it.cell, label: "Pompe " + it.pump + (fiche.multi && it.inst ? " (" + fiche.multi.libelle + " " + it.inst + ")" : ""), msg: a.msg }); });
                 return;
             }
@@ -1012,10 +1029,13 @@ window.RetroManager = (function () {
             function plaqueTexte(it, pc) {
                 var f = function (x) { return String(x).replace(".", ","); };
                 var parts = [];
+                var nom = [vals[it.cell + ".m"], vals[it.cell + ".mod"]].filter(isFilled).join(" ");
+                if (nom) parts.push(nom);
                 if (num(vals[it.cell + ".p"])) parts.push(f(num(vals[it.cell + ".p"])) + " W " + (vals[it.cell + ".pt"] === "absorbee" ? "absorbés" : "utiles"));
                 if (num(vals[it.cell + ".u"])) parts.push(f(num(vals[it.cell + ".u"])) + " V");
                 if (num(vals[it.cell + ".i"])) parts.push(f(num(vals[it.cell + ".i"])) + " A");
                 if (num(vals[it.cell + ".q"])) parts.push(f(num(vals[it.cell + ".q"])) + " m3/h");
+                else if (pc.qSource === "catalogue") parts.push(f(pc.q) + " m3/h (catalogue)");
                 return "Plaque pompe " + it.pump + " : " + parts.join(", ") + (pc.pAbs ? " (≈ " + pc.pAbs + " W absorbés)" : "");
             }
 
@@ -1102,6 +1122,7 @@ window.RetroManager = (function () {
                         instance: it.inst || null, pompe: it.pump,
                         celluleReponse: modelCell(it.okCell), cellulePuissance: modelCell(it.puisCell),
                         plaque: {
+                            marque: vals[it.cell + ".m"] || null, modele: vals[it.cell + ".mod"] || null,
                             puissanceW: num(vals[it.cell + ".p"]) || null, typePuissance: vals[it.cell + ".pt"] === "absorbee" ? "absorbée" : "utile",
                             tensionV: num(vals[it.cell + ".u"]) || null, intensiteA: num(vals[it.cell + ".i"]) || null,
                             phases: vals[it.cell + ".ph"] === "tri" ? "triphasé" : "monophasé", debitM3h: num(vals[it.cell + ".q"]) || null
@@ -1320,6 +1341,7 @@ window.RetroManager = (function () {
         pompeCalc: pompeCalc,
         autoFill: autoFill,
         seedKnown: seedKnown,
+        pompeCatalogue: pompeCatalogue,
         ligneInfo: ligneInfo
     };
 

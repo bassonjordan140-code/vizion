@@ -119,9 +119,12 @@ debitSource, volumeM3, bornesM3h, dimensionnement, fiable }, sourceDonnees }`.
 - Puissance absorbée = plaque absorbée, sinon U × I × cos φ (0,85 ; × √3 en triphasé), sinon puissance utile / 0,75.
 - Dimensionnement : débit de la pompe comparé à ¼–½ du volume du bassin (règle du modèle). Débit lu sur la plaque =
   `fiable: true` ; sinon débit estimé (≈ 1,75 m³/h par 100 W absorbés) = indicatif seulement.
+- `plaque.marque` et `plaque.modele` (texte ou `null`). Sans débit sur la plaque, un modèle présent dans
+  `pompesCatalogue` (`js/retro-overlay.js`) donne `debitSource: "catalogue"` : débit annoncé à 10 mCE par des revendeurs,
+  donc `fiable: false` (verdict indicatif, réponse « bien dimensionnée ? » jamais remplie automatiquement).
 - ViZion remplit automatiquement la puissance de la pompe (E10 / E23…) et, si le débit vient de la plaque, la réponse
   « bien dimensionnée ? ». Le commentaire de la puissance rappelle la plaque et les photos de plaque (Réf.).
-- Plaques déjà relevées sur les photos d'audit (Clos de la Rivière) reprises à la première ouverture de l'hôtel.
+- Plaques déjà relevées sur les photos d'audit (Clos de la Rivière, marque seule pour Alamanda) reprises à la première ouverture de l'hôtel.
 
 ## Actions : liste TIPEE
 
